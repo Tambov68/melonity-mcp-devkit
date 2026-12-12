@@ -1,0 +1,752 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import * as z from "zod/v4";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+import { type RuntimeToolSpec } from "./runtime-bridge.js";
+import { EmbeddedBridgeAdapter } from "./embedded-bridge-adapter.js";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import {
+  IGNORED_DIRS,
+  diagnoseError,
+  extractApiMembers,
+  extractGlobalFunctions,
+  htmlToText,
+  makeSnippet,
+  safeRelativePath,
+  scoreSearch,
+  tokenize
+} from "./core.js";
+
+const execFileAsync = promisify(execFile);
+const DOCS_ORIGIN = "https://docs.melonity.gg";
+const DOCS_FALLBACK = [
+  `${DOCS_ORIGIN}/en/`,
+  `${DOCS_ORIGIN}/en/guide/description`,
+  `${DOCS_ORIGIN}/en/guide/prep-env`,
+  `${DOCS_ORIGIN}/en/guide/first-script`,
+  `${DOCS_ORIGIN}/en/guide/classes/callbacks/`,
+  `${DOCS_ORIGIN}/en/guide/classes/menu/`,
+  `${DOCS_ORIGIN}/en/guide/classes/renderer/`
+];
+const GITHUB_API = "https://api.github.com";
+const TEMPLATE_REPO = "melonity-public/template-custom-scripts";
+const TEMPLATE_BRANCH = process.env.MELONITY_TEMPLATE_REF || "main";
+const MAX_TEXT = 48_000;
+const MAX_FILE = 256_000;
+const MAX_PROJECT_FILES = 1_000;
+const cache = new Map<string, { expires: number; value: unknown }>();
+
+function cached<T>(key: string): T | undefined {
+  const item = cache.get(key);
+  if (!item || item.expires < Date.now()) {
+    cache.delete(key);
+    return undefined;
+  }
+  return item.value as T;
+}
+
+function putCache<T>(key: string, value: T, ttlMs = 10 * 60_000): T {
+  cache.set(key, { value, expires: Date.now() + ttlMs });
+  return value;
+}
+
+async function fetchText(url: string, maxBytes = 2_000_000): Promise<{ text: string; url: string }> {
+  const response = await fetch(url, {
+    headers: { "User-Agent": "melonity-script-developer-mcp/2.0" },
+    signal: AbortSignal.timeout(15_000),
+    redirect: "follow"
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status} при запросе ${url}`);
+  const finalUrl = new URL(response.url);
+  const declaredLength = Number(response.headers.get("content-length") || 0);
+  if (declaredLength > maxBytes) throw new Error(`Ответ слишком большой: ${declaredLength} байт`);
+  const text = await response.text();
+  if (Buffer.byteLength(text, "utf8") > maxBytes) throw new Error(`Ответ превышает лимит ${maxBytes} байт`);
+  return { text, url: finalUrl.toString() };
+}
+
+function assertOfficialDocsUrl(input: string): URL {
+  const url = new URL(input);
+  if (url.protocol !== "https:" || url.hostname !== "docs.melonity.gg" || url.port !== "" ||
+      url.username !== "" || url.password !== "" || !url.pathname.startsWith("/en/")) {
+    throw new Error("Разрешены только HTTPS-страницы docs.melonity.gg/en/.");
+  }
+  return url;
+}
+
+async function docsIndex(): Promise<string[]> {
+  const existing = cached<string[]>("docs:index");
+  if (existing) return existing;
+
+  const urls = new Set<string>(DOCS_FALLBACK);
+  for (const sitemap of [`${DOCS_ORIGIN}/sitemap.xml`, `${DOCS_ORIGIN}/sitemap_index.xml`]) {
+    try {
+      const { text } = await fetchText(sitemap, 1_000_000);
+      for (const match of text.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)) {
+        try {
+          const url = assertOfficialDocsUrl(match[1].trim());
+          urls.add(url.toString());
+        } catch { /* ignore non-document URLs */ }
+      }
+      if (urls.size > DOCS_FALLBACK.length) break;
+    } catch { /* use fallback and homepage links */ }
+  }
+
+  try {
+    const { text } = await fetchText(`${DOCS_ORIGIN}/en/`, 1_000_000);
+    for (const match of text.matchAll(/\bhref=["']([^"']+)["']/gi)) {
+      try {
+        const url = assertOfficialDocsUrl(new URL(match[1], DOCS_ORIGIN).toString());
+        urls.add(url.toString());
+      } catch { /* ignore external links */ }
+    }
+  } catch { /* fallback pages remain available */ }
+
+  return putCache("docs:index", [...urls].slice(0, 500), 30 * 60_000);
+}
+
+async function getDocPage(input: string): Promise<{ url: string; title: string; text: string }> {
+  const url = assertOfficialDocsUrl(input).toString();
+  const key = `docs:page:${url}`;
+  const old = cached<{ url: string; title: string; text: string }>(key);
+  if (old) return old;
+
+  const fetched = await fetchText(url, 2_000_000);
+  const finalUrl = assertOfficialDocsUrl(fetched.url).toString();
+  const title = fetched.text.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]
+    ?? fetched.text.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+    ?? url;
+  const result = {
+    url: finalUrl,
+    title: htmlToText(title).slice(0, 180),
+    text: htmlToText(fetched.text).slice(0, MAX_TEXT)
+  };
+  return putCache(key, result, 15 * 60_000);
+}
+
+type GitTree = { sha: string; paths: string[] };
+
+async function githubJson(url: string): Promise<any> {
+  const headers: Record<string, string> = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "melonity-script-developer-mcp/2.0",
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`GitHub API вернул HTTP ${response.status}. При необходимости задай GITHUB_TOKEN.`);
+  return response.json();
+}
+
+async function templateTree(): Promise<GitTree> {
+  const key = `github:tree:${TEMPLATE_BRANCH}`;
+  const old = cached<GitTree>(key);
+  if (old) return old;
+  const data = await githubJson(`${GITHUB_API}/repos/${TEMPLATE_REPO}/git/trees/${encodeURIComponent(TEMPLATE_BRANCH)}?recursive=1`);
+  if (!Array.isArray(data.tree)) throw new Error("GitHub не вернул дерево официального шаблона.");
+  const tree = { sha: String(data.sha || "unknown"), paths: data.tree.filter((item: any) => item.type === "blob").map((item: any) => String(item.path)) };
+  return putCache(key, tree, 15 * 60_000);
+}
+
+async function getTemplateFile(filePath: string): Promise<string> {
+  const tree = await templateTree();
+  if (!tree.paths.includes(filePath)) throw new Error("Файл отсутствует в текущем дереве официального шаблона.");
+  const key = `github:file:${TEMPLATE_BRANCH}:${filePath}`;
+  const old = cached<string>(key);
+  if (old) return old;
+  const rawUrl = `https://raw.githubusercontent.com/${TEMPLATE_REPO}/${encodeURIComponent(TEMPLATE_BRANCH)}/${filePath.split("/").map(encodeURIComponent).join("/")}`;
+  const fetched = await fetchText(rawUrl, 1_000_000);
+  if (new URL(fetched.url).hostname !== "raw.githubusercontent.com") {
+    throw new Error("Официальный шаблон перенаправил запрос на неожиданный домен.");
+  }
+  return putCache(key, fetched.text, 15 * 60_000);
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      results[index] = await fn(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+async function projectRoot(input: string): Promise<string> {
+  if (!path.isAbsolute(input)) throw new Error("Укажи абсолютный путь к локальному проекту.");
+  const root = await fs.realpath(input);
+  const stat = await fs.stat(root);
+  if (!stat.isDirectory()) throw new Error("Указанный путь не является папкой.");
+  return root;
+}
+
+async function walkProject(root: string): Promise<string[]> {
+  const found: string[] = [];
+  async function visit(dir: string, depth: number): Promise<void> {
+    if (depth > 12 || found.length >= MAX_PROJECT_FILES) return;
+    let entries;
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (found.length >= MAX_PROJECT_FILES) break;
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRS.has(entry.name) && !entry.name.startsWith(".")) {
+          await visit(full, depth + 1);
+        }
+      } else if (entry.isFile()) {
+        found.push(path.relative(root, full).split(path.sep).join("/"));
+      }
+    }
+  }
+  await visit(root, 0);
+  return found.sort();
+}
+
+function isSensitiveProjectPath(relative: string): boolean {
+  const name = path.posix.basename(relative).toLowerCase();
+  return name === ".env" || name.startsWith(".env.") ||
+    name === ".npmrc" || name === ".pypirc" ||
+    name === "credentials" || name === "credentials.json" ||
+    name === "secrets.json" || name === "id_rsa" || name === "id_ed25519" ||
+    name.endsWith(".pem") || name.endsWith(".key");
+}
+
+async function readProjectFile(root: string, relativeInput: string, maxBytes = MAX_FILE): Promise<string> {
+  const relative = safeRelativePath(relativeInput);
+  if (isSensitiveProjectPath(relative)) {
+    throw new Error("Чтение потенциально секретного файла заблокировано.");
+  }
+  const full = path.resolve(root, ...relative.split("/"));
+  let cursor = root;
+  for (const segment of relative.split("/")) {
+    cursor = path.join(cursor, segment);
+    const component = await fs.lstat(cursor);
+    if (component.isSymbolicLink()) {
+      throw new Error("Чтение через символические ссылки запрещено.");
+    }
+  }
+  const resolved = await fs.realpath(full);
+  const rel = path.relative(root, resolved);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("Запрошенный файл находится вне корня проекта.");
+  const stat = await fs.stat(resolved);
+  if (!stat.isFile()) throw new Error("Путь не является файлом.");
+  if (stat.size > maxBytes) throw new Error(`Файл превышает лимит ${maxBytes} байт.`);
+  return fs.readFile(resolved, "utf8");
+}
+
+function textResponse(value: unknown) {
+  return { content: [{ type: "text" as const, text: typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value)) }] };
+}
+
+function errorResponse(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return { isError: true, content: [{ type: "text" as const, text: `Ошибка: ${message}` }] };
+}
+
+const server = new McpServer({
+  name: "melonity-script-developer",
+  version: "2.0.0",
+  description: "Read-only Melonity documentation and local JavaScript/TypeScript project analysis tools."
+});
+
+server.registerTool(
+  "search_melonity_docs",
+  {
+    description: "Ищет по официальной документации Melonity. Возвращает заголовки, ссылки и релевантные фрагменты; не заменяет проверку сигнатуры в официальных .d.ts.",
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    inputSchema: z.object({
+      query: z.string().min(2).max(200),
+      maxResults: z.number().int().min(1).max(8).optional()
+    })
+  },
+  async ({ query, maxResults }) => {
+    try {
+      const urls = await docsIndex();
+      const ranked = urls
+        .map((url) => ({ url, score: scoreSearch(query, url) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 18);
+      const pages = await mapLimit(ranked, 5, async (item) => {
+        try {
+          const page = await getDocPage(item.url);
+          return { ...page, score: scoreSearch(query, `${page.title}\n${page.url}\n${page.text}`) + item.score };
+        } catch { return null; }
+      });
+      const results = pages
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, maxResults ?? 5)
+        .map(({ url, title, score, text }) => ({
+          title, url, score,
+          excerpt: makeSnippet(text, tokenize(query), 240)
+        }));
+      return textResponse({
+        source: "Официальная документация Melonity",
+        results,
+        note: "Если вопрос касается сигнатуры, дополнительно проверь актуальные declarations/*.d.ts в официальном шаблоне."
+      });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "get_melonity_doc",
+  {
+    description: "Получает текст конкретной страницы официальной документации Melonity. Принимает только HTTPS URL docs.melonity.gg/en/.",
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    inputSchema: z.object({ url: z.string().url() })
+  },
+  async ({ url }) => {
+    try {
+      const page = await getDocPage(url);
+      return textResponse({ source: "Melonity Docs", ...page });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "search_official_melonity_template",
+  {
+    description: "Ищет символы и примеры в официальном TypeScript-шаблоне Melonity, включая declarations/*.d.ts и src/**/*.ts.",
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    inputSchema: z.object({
+      query: z.string().min(2).max(200),
+      maxResults: z.number().int().min(1).max(10).optional()
+    })
+  },
+  async ({ query, maxResults }) => {
+    try {
+      const tree = await templateTree();
+      const candidates = tree.paths.filter((p) =>
+        (p.startsWith("declarations/") && p.endsWith(".d.ts")) ||
+        (p.startsWith("src/") && p.endsWith(".ts")) ||
+        p === "package.json"
+      ).slice(0, 120);
+      const contents = await mapLimit(candidates, 8, async (filePath) => {
+        try {
+          const content = await getTemplateFile(filePath);
+          return { path: filePath, content, score: scoreSearch(query, `${filePath}\n${content}`) };
+        } catch { return null; }
+      });
+      const results = contents
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .filter((item) => item.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, maxResults ?? 6)
+        .map((item) => ({
+          path: item.path,
+          score: item.score,
+          excerpt: makeSnippet(item.content, tokenize(query), 260),
+          rawUrl: `https://raw.githubusercontent.com/${TEMPLATE_REPO}/${TEMPLATE_BRANCH}/${item.path}`
+        }));
+      return textResponse({
+        source: `Официальный шаблон ${TEMPLATE_REPO}`,
+        branch: TEMPLATE_BRANCH,
+        commit: tree.sha,
+        results,
+        note: "Совместимость относится к текущей ветке шаблона. Она может отличаться от установленной у пользователя версии клиента."
+      });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "get_melonity_api_declaration",
+  {
+    description: "Загружает один конкретный .d.ts из папки declarations официального шаблона Melonity.",
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    inputSchema: z.object({ path: z.string().min(1).max(240) })
+  },
+  async ({ path: filePath }) => {
+    try {
+      if (!filePath.startsWith("declarations/") || !filePath.endsWith(".d.ts") || filePath.includes("..")) {
+        throw new Error("Разрешены только .d.ts внутри declarations/.");
+      }
+      const tree = await templateTree();
+      const content = await getTemplateFile(filePath);
+      return textResponse({
+        source: `Официальный шаблон ${TEMPLATE_REPO}`,
+        branch: TEMPLATE_BRANCH,
+        commit: tree.sha,
+        path: filePath,
+        content: content.slice(0, MAX_TEXT)
+      });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "inspect_melonity_project",
+  {
+    description: "Безопасно просматривает структуру локального JS/TS-проекта Melonity, package.json, tsconfig и локальные объявления. Ничего не изменяет и не запускает.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
+  },
+  async ({ projectPath }) => {
+    try {
+      const root = await projectRoot(projectPath);
+      const files = await walkProject(root);
+      const readOptional = async (name: string) => {
+        try { return (await readProjectFile(root, name, 32_000)).slice(0, 12_000); }
+        catch { return null; }
+      };
+      const [packageJson, tsconfig] = await Promise.all([
+        readOptional("package.json"),
+        readOptional("tsconfig.json")
+      ]);
+      return textResponse({
+        root,
+        filesScanned: files.length,
+        truncated: files.length >= MAX_PROJECT_FILES,
+        sourceFiles: files.filter((p) => /\.(?:ts|tsx|js|jsx)$/i.test(p)).slice(0, 250),
+        declarationFiles: files.filter((p) => p.endsWith(".d.ts")).slice(0, 150),
+        packageJson,
+        tsconfig,
+        ignoredDirectories: [...IGNORED_DIRS],
+        safety: "Чтение без запуска кода проекта; символьные ссылки пропускаются."
+      });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "search_melonity_project",
+  {
+    description: "Ищет текст в исходниках локального проекта. Не читает node_modules, .git, dist, build и символьные ссылки.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({
+      projectPath: z.string().min(1).max(1000),
+      query: z.string().min(2).max(200),
+      maxResults: z.number().int().min(1).max(30).optional()
+    })
+  },
+  async ({ projectPath, query, maxResults }) => {
+    try {
+      const root = await projectRoot(projectPath);
+      const files = (await walkProject(root))
+        .filter((p) => /\.(?:ts|tsx|js|jsx|json|md)$/i.test(p) && !isSensitiveProjectPath(p))
+        .slice(0, 400);
+      const terms = tokenize(query);
+      const hits: Array<{ path: string; score: number; excerpt: string }> = [];
+      let totalBytes = 0;
+      for (const file of files) {
+        if (totalBytes >= 20_000_000) break;
+        try {
+          const content = await readProjectFile(root, file, 180_000);
+          totalBytes += Buffer.byteLength(content, "utf8");
+          const score = scoreSearch(query, content);
+          if (score > 0) hits.push({ path: file, score, excerpt: makeSnippet(content, terms, 200) });
+        } catch { /* skip unreadable, sensitive or oversized files */ }
+      }
+      hits.sort((a, b) => b.score - a.score);
+      return textResponse({ root, query, results: hits.slice(0, maxResults ?? 10) });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "read_melonity_project_file",
+  {
+    description: "Читает один файл внутри локального проекта по относительному пути. Блокирует traversal и чтение за пределами проекта.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({
+      projectPath: z.string().min(1).max(1000),
+      relativePath: z.string().min(1).max(500)
+    })
+  },
+  async ({ projectPath, relativePath }) => {
+    try {
+      const root = await projectRoot(projectPath);
+      const content = await readProjectFile(root, relativePath);
+      return textResponse({ root, path: safeRelativePath(relativePath), content });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "check_melonity_types",
+  {
+    description: "Запускает локальный TypeScript compiler только в режиме --noEmit. Не запускает npm scripts, webpack, пользовательский JavaScript или игру.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
+  },
+  async ({ projectPath }) => {
+    try {
+      const root = await projectRoot(projectPath);
+      const tsconfig = path.join(root, "tsconfig.json");
+      const tsc = path.join(root, "node_modules", "typescript", "bin", "tsc");
+      try { await fs.access(tsconfig); } catch { throw new Error("В корне проекта не найден tsconfig.json."); }
+      try { await fs.access(tsc); } catch { throw new Error("Локальный TypeScript не установлен. Установи TypeScript в проекте: npm install --save-dev typescript."); }
+
+      try {
+        const result = await execFileAsync(process.execPath, [tsc, "--noEmit", "--pretty", "false", "--project", tsconfig], {
+          cwd: root,
+          timeout: 60_000,
+          maxBuffer: 2 * 1024 * 1024,
+          windowsHide: true
+        });
+        return textResponse({
+          status: "passed",
+          command: "node node_modules/typescript/bin/tsc --noEmit --pretty false --project tsconfig.json",
+          stdout: result.stdout.slice(0, MAX_TEXT),
+          stderr: result.stderr.slice(0, MAX_TEXT),
+          note: "Проверка типов не доказывает, что API доступен в запущенном клиенте Melonity."
+        });
+      } catch (error: any) {
+        return textResponse({
+          status: error?.killed ? "timeout" : "failed",
+          exitCode: error?.code ?? null,
+          stdout: String(error?.stdout ?? "").slice(0, MAX_TEXT),
+          stderr: String(error?.stderr ?? "").slice(0, MAX_TEXT),
+          note: "Запускались только локальный tsc и режим --noEmit; package.json scripts не запускались."
+        });
+      }
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "validate_melonity_api_usage",
+  {
+    description: "Сверяет вызовы вида Namespace.Method(...) в исходниках проекта с namespace/class members из текущих официальных declarations/*.d.ts. Это статический эвристический аудит, не полная проверка типов.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
+  },
+  async ({ projectPath }) => {
+    try {
+      const root = await projectRoot(projectPath);
+      const tree = await templateTree();
+      const declarationPaths = tree.paths.filter((p) => p.startsWith("declarations/") && p.endsWith(".d.ts")).slice(0, 150);
+      if (!declarationPaths.length) throw new Error("В официальном шаблоне не найдены declarations/*.d.ts.");
+
+      const declarations = await mapLimit(declarationPaths, 8, async (p) => {
+        try { return await getTemplateFile(p); } catch { return ""; }
+      });
+      const memberIndex = new Map<string, Set<string>>();
+      const globalFunctions = new Set<string>();
+      for (const declaration of declarations) {
+        for (const [container, members] of extractApiMembers(declaration)) {
+          const current = memberIndex.get(container) ?? new Set<string>();
+          for (const member of members) current.add(member);
+          memberIndex.set(container, current);
+        }
+        for (const fn of extractGlobalFunctions(declaration)) globalFunctions.add(fn);
+      }
+
+      const sourcePaths = (await walkProject(root)).filter((p) => /\.(?:ts|tsx|js|jsx)$/i.test(p));
+      const issues: Array<{ path: string; line: number; call: string; message: string }> = [];
+      let checkedCalls = 0;
+      for (const sourcePath of sourcePaths) {
+        let content = "";
+        try { content = await readProjectFile(root, sourcePath, 200_000); } catch { continue; }
+        const lines = content.split(/\r?\n/);
+        for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+          const line = lines[lineIndex];
+          const callPattern = /\b([A-Z][A-Za-z0-9_$]*)\.([A-Za-z_$][\w$]*)\s*\(/g;
+          for (const match of line.matchAll(callPattern)) {
+            const [, container, member] = match;
+            const members = memberIndex.get(container);
+            if (!members) continue;
+            checkedCalls++;
+            if (!members.has(member)) {
+              issues.push({
+                path: sourcePath,
+                line: lineIndex + 1,
+                call: `${container}.${member}()`,
+                message: "Метод не найден в текущих официальных declarations/*.d.ts. Возможно, ошибка в имени, другой версии шаблона или это не Melonity API."
+              });
+            }
+          }
+          for (const match of line.matchAll(/\b(RegisterScript|RegisterFunction|UnregisterFunction|print|warn|error)\s*\(/g)) {
+            checkedCalls++;
+            if (!globalFunctions.has(match[1])) {
+              issues.push({
+                path: sourcePath,
+                line: lineIndex + 1,
+                call: `${match[1]}()`,
+                message: "Глобальная функция не найдена в проверенных официальных декларациях текущей ветки."
+              });
+            }
+          }
+        }
+      }
+
+      return textResponse({
+        source: `https://github.com/${TEMPLATE_REPO}`,
+        branch: TEMPLATE_BRANCH,
+        commit: tree.sha,
+        projectRoot: root,
+        sourceFilesScanned: sourcePaths.length,
+        declarationsRead: declarationPaths.length,
+        recognizedContainers: [...memberIndex.keys()].sort(),
+        callsChecked: checkedCalls,
+        issues: issues.slice(0, 200),
+        issuesTruncated: issues.length > 200,
+        limitations: [
+          "Проверяются только вызовы Namespace.Method(...) для контейнеров, найденных в официальных декларациях, и небольшой набор глобальных функций.",
+          "Вызовы методов экземпляров (например, hero.GetHealth()) не проверяются, поскольку для этого нужен полноценный анализ типов.",
+          "Отсутствие метода в текущей ветке шаблона не доказывает, что метода нет в старой/кастомной версии клиента.",
+          "Это эвристика; для строгой проверки запускай check_melonity_types на проекте с declarations нужной версии."
+        ]
+      });
+    } catch (error) { return errorResponse(error); }
+  }
+);
+
+server.registerTool(
+  "diagnose_melonity_error",
+  {
+    description: "Классифицирует TypeScript/JavaScript ошибки и логи Melonity, предлагает проверяемые направления диагностики без выдумывания API.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({ errorText: z.string().min(3).max(20_000) })
+  },
+  async ({ errorText }) => textResponse({
+    notes: diagnoseError(errorText),
+    original: errorText.slice(0, 12_000)
+  })
+);
+
+const runtimeBridge = new EmbeddedBridgeAdapter(
+  process.env.MELONITY_BRIDGE_SCRIPT_PATH || 'C:\\Melonity\\launcher_files\\melonity_dota2\\scripts\\melonity-bridge.js',
+  process.env.MELONITY_LOG_PATH || 'C:\\Melonity\\launcher_files\\melonity_dota2\\melonity.log'
+);
+const runtimeToolHandles = new Map<string, { remove: () => void }>();
+const runtimeToolSignatures = new Map<string, string>();
+
+function zodRuntimeType(type: string): any {
+  if (type.endsWith("[]")) return z.array(zodRuntimeType(type.slice(0, -2)));
+  switch (type) {
+    case "string": return z.string();
+    case "number": return z.number();
+    case "integer": return z.number().int();
+    case "boolean": return z.boolean();
+    case "object": return z.record(z.string(), z.unknown());
+    case "array": return z.array(z.unknown());
+    default: return z.unknown();
+  }
+}
+
+function runtimeInputSchema(spec: RuntimeToolSpec): any {
+  const shape: Record<string, any> = {};
+  for (const param of spec.params) {
+    let schema = zodRuntimeType(param.type);
+    if (param.description) schema = schema.describe(param.description);
+    if (param.optional) schema = schema.optional();
+    shape[param.name] = schema;
+  }
+  return z.object(shape).strict();
+}
+
+function syncRuntimeTools(specs: RuntimeToolSpec[]): void {
+  const next = new Map<string, RuntimeToolSpec>(
+    specs.filter((spec) => spec.name !== "reload_scripts").map((spec): [string, RuntimeToolSpec] => [spec.name, spec])
+  );
+
+  for (const [name, handle] of runtimeToolHandles) {
+    const nextSpec = next.get(name);
+    const nextSignature = nextSpec ? JSON.stringify(nextSpec) : undefined;
+    if (!nextSpec || runtimeToolSignatures.get(name) !== nextSignature) {
+      handle.remove();
+      runtimeToolHandles.delete(name);
+      runtimeToolSignatures.delete(name);
+    }
+  }
+
+  for (const [name, spec] of next) {
+    if (runtimeToolHandles.has(name)) continue;
+    try {
+      const handle = server.registerTool(
+        name,
+        {
+          description: `[Melonity runtime] ${spec.description}`,
+          inputSchema: runtimeInputSchema(spec),
+          annotations: { openWorldHint: false }
+        },
+        async (args: Record<string, unknown>) => {
+          try {
+            const result = await runtimeBridge.dispatch(name, args as Record<string, unknown>, spec.timeout ?? 10);
+            return textResponse(result);
+          } catch (error) {
+            return errorResponse(error);
+          }
+        }
+      );
+      runtimeToolHandles.set(name, handle);
+      runtimeToolSignatures.set(name, JSON.stringify(spec));
+    } catch (error) {
+      console.error(`[melonity-mcp] cannot register runtime tool ${name}:`, error);
+    }
+  }
+}
+
+runtimeBridge.onToolsChanged = syncRuntimeTools;
+
+server.registerTool(
+  "bridge_status",
+  {
+    description: "Shows whether the local Melonity runtime bridge is connected, its registered tools, pending commands, and reload state.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({})
+  },
+  async () => textResponse(runtimeBridge.status())
+);
+
+server.registerTool(
+  "consume_logs",
+  {
+    description: "Returns and clears the runtime logs collected from the Melonity bridge since the previous call.",
+    inputSchema: z.object({})
+  },
+  async () => textResponse(runtimeBridge.consumeLogs())
+);
+
+server.registerTool(
+  "reload_scripts",
+  {
+    description: "Asks the connected Melonity client to reload local scripts and waits for the bridge to register again.",
+    inputSchema: z.object({})
+  },
+  async () => {
+    try {
+      return textResponse(await runtimeBridge.reloadScripts());
+    } catch (error) {
+      return errorResponse(error);
+    }
+  }
+);
+
+async function main(): Promise<void> {
+  const transport = new StdioServerTransport();
+  let transportClosed = false;
+
+  server.server.onclose = () => {
+    transportClosed = true;
+    runtimeBridge.stop();
+  };
+
+  console.error("[melonity-mcp] connecting stdio MCP transport...");
+  await server.connect(transport);
+  if (transportClosed) return;
+
+  console.error("[melonity-mcp] stdio MCP connected, starting embedded bridge...");
+  runtimeBridge.start();
+
+  if (transportClosed) {
+    runtimeBridge.stop();
+    return;
+  }
+  console.error("[melonity-mcp] initialization complete (embedded bridge mode)");
+}
+
+main().catch((error) => {
+  // STDIO is the MCP transport: diagnostics must go to stderr, never stdout.
+  console.error("[melonity-mcp] fatal:", error);
+  process.exitCode = 1;
+});

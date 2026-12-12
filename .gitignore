@@ -1,0 +1,65 @@
+# Logs
+*.log
+melonity.log
+
+# Node modules
+node_modules/
+npm-debug.log*
+
+# Build outputs
+dist/
+build/
+*.js
+*.js.map
+!MCP/server/start-mcp-server.js
+!setup.js
+
+# TypeScript
+*.tsbuildinfo
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets
+*.env
+*.env.local
+.env
+bridge-token.txt
+*.key
+*.pem
+
+# Backups
+*.bak
+*.backup
+*.old
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Windows
+$RECYCLE.BIN/
+
+# Archives
+*.zip
+*.tar.gz
+*.rar
+
+# Screenshots (except banner)
+*.png
+!discord-banner.png
+!assets/*.png

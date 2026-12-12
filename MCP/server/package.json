@@ -1,0 +1,27 @@
+{
+  "name": "melonity-script-developer-mcp",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Melonity documentation, local project analysis, and authenticated localhost runtime MCP bridge",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "test": "tsx --test tests/core.test.ts tests/runtime-bridge.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "tail": "^2.2.6",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/tail": "^2.2.3",
+    "tsx": "^4.19.3",
+    "typescript": "^5.9.3"
+  }
+}
