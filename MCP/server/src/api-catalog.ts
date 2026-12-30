@@ -37,7 +37,7 @@ export function searchApiCatalog(query: string, maxResults = 8, scope: CatalogSc
     const { path, line, signature } = entry;
     const truncated = signature.length > 1200;
     return {
-      ...entry, symbol, truncated, signature: truncated ? signature.slice(0, 1199) + "…" : signature,
+      ...entry, symbol, status: entry.deprecated ? "Deprecated" : "Verified", truncated, signature: truncated ? signature.slice(0, 1199) + "…" : signature,
       url: `https://github.com/${repository}/blob/${commit}/${path}#L${line}`
     };
   });

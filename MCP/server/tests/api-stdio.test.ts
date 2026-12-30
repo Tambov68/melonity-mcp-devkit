@@ -76,6 +76,29 @@ test("MCP stdio returns verified signatures without access to a game installatio
   await writeFile(join(dir, "sample.ts"), "function echo(x: string) { return x }");
   send("tools/call", args, 6);
   assert.equal(JSON.parse((await response(6)).content[0].text).status, "passed");
+  let id = 6;
+  async function call(name: string, args: object) {
+    send("tools/call", { name, arguments: args }, ++id);
+    const result = await response(id);
+    assert.ok(!result.isError, name + " " + result.content[0].text.slice(0, 160));
+    return JSON.parse(result.content[0].text);
+  }
+  assert.equal((await call("get_api_signature", { symbol: "Hero.GetHealth" })).declaredAs, "Entity.GetHealth");
+  assert.ok((await call("get_class_hierarchy", { name: "NPC" })).children.includes("Hero"));
+  assert.equal((await call("find_api_examples", { symbol: "Menu.AddToggle" })).results.length, 1);
+  assert.equal((await call("find_similar_methods", { symbol: "Menu.AddToggl" })).candidates[0].name, "Menu.AddToggle");
+  assert.equal((await call("suggest_api_fix", { symbol: "Menu.AddToggl" })).replacement, "Menu.AddToggle");
+  const path = "declarations/menu.d.ts";
+  const page = await call("generate_type_definitions", { path, length: 48000 });
+  assert.equal(page.nextOffset, null);
+  assert.equal((await call("compare_api_versions", { path, declarations: page.source })).total, 0);
+  assert.equal((await call("analyze_script", { source: "EntitySystem.GetLocalHero().GetHealth()" })).issues[0].code, "TS2531");
+  await writeFile(join(dir, "sample.ts"), "const hero = EntitySystem.GetLocalHero(); hero?.GetHealth();");
+  for (const name of ["check_api_compatibility", "validate_melonity_api_usage"]) {
+    const report = await call(name, { projectPath: dir });
+    assert.equal(report.status, "passed");
+    assert.equal(report.callsChecked, 2);
+  }
   assert.equal(await readFile(join(dir, "tsconfig.json"), "utf8"), config);
   assert.deepEqual((await readdir(dir)).sort(), ["base.json", "sample.ts", "test.log", "tsconfig.json"]);
 });

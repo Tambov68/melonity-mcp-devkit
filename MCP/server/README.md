@@ -96,7 +96,7 @@ npm test
 npm run catalog -- C:/path/to/template-custom-scripts --check
 ```
 
-Генератор читает только Git-объекты из указанного коммита. Проверка сверяет распакованное содержимое обоих индексов, манифест и компилирует [контрольный пример](../runtime/tests/verified-api.types.ts) с объявлениями шаблона. Для обычной сборки достаточно файлов из `catalog/`. Сохраняйте эту папку и `scripts/` рядом с `dist/`.
+Генератор читает только Git-объекты из указанного коммита. Проверка сверяет распакованное содержимое обоих индексов, набора объявлений `types.br`, манифест и компилирует [контрольный пример](../runtime/tests/verified-api.types.ts) с объявлениями шаблона. Для обычной сборки достаточно файлов из `catalog/`. Сохраняйте эту папку и `scripts/` рядом с `dist/`.
 
 ### Синхронизация
 
@@ -136,7 +136,7 @@ npm run catalog -- C:/path/to/template-custom-scripts --check
 - `search_melonity_project` — поиск по исходникам проекта.
 - `read_melonity_project_file` — чтение файла внутри указанной папки проекта.
 - `check_melonity_types` использует компилятор проекта или строгий режим DevKit без выпуска JavaScript.
-- `validate_melonity_api_usage` — эвристическая сверка вызовов `Namespace.Method()` с актуальными официальными декларациями.
+- `validate_melonity_api_usage` — совместимое имя для `check_api_compatibility`. [Примеры всех девяти инструментов анализа](../../docs/API/verified.md#анализ-скриптов-в-devkit-24).
 - `diagnose_melonity_error` — классификация ошибок компиляции и runtime-логов.
 
 ## Переменные окружения
@@ -156,7 +156,7 @@ npm run catalog -- C:/path/to/template-custom-scripts --check
 - Инструменты анализа проекта и документации объявлены read-only. Runtime tools вызывают только handlers, явно зарегистрированные локальным bridge-скриптом; встроенные tools читают игровое состояние, а `reload_scripts` перезагружает локальные скрипты. Сервер не редактирует файлы и не запускает пользовательские npm scripts, webpack или Dota 2.
 - `check_melonity_types` использует компилятор проекта или строгий режим DevKit без выпуска JavaScript.
 - Runtime Bridge — отдельный канал; его фактическая доступность проверяется в установленном клиенте. Наличие HTTP declarations само по себе не доказывает, что конкретная версия клиента разрешает все localhost-запросы.
-- `validate_melonity_api_usage` — эвристика для вызовов namespace/class контейнеров, а не полный TypeScript type checker.
+- `validate_melonity_api_usage` — строгая проверка по закреплённым декларациям. Для конфигурации и зависимостей проекта используйте `check_melonity_types`.
 - Официальная ветка `main` может отличаться от API установленной версии клиента. В результатах указывается commit SHA.
 - `umbrella-lua` не используется как источник Melonity API. Он остаётся справочником алгоритмов и исходной логики.
 

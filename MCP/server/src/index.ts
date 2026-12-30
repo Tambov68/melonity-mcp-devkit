@@ -1,3 +1,5 @@
+import { analyze } from "./analysis.js";
+import { compareVersions, findExamples, generateDefinitions, hierarchy, signature, similar, suggest } from "./knowledge.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
@@ -11,10 +13,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
   IGNORED_DIRS,
-  apiCallsOnLine,
   diagnoseError,
-  extractApiMembers,
-  extractGlobalFunctions,
   htmlToText,
   makeSnippet,
   safeRelativePath,
@@ -23,7 +22,7 @@ import {
 } from "./core.js";
 
 const execFileAsync = promisify(execFile);
-const SERVER_VERSION = "3.2.0";
+const SERVER_VERSION = "3.3.0";
 const USER_AGENT = "melonity-script-developer-mcp/" + SERVER_VERSION;
 const DOCS_ORIGIN = "https://docs.melonity.gg";
 const DOCS_FALLBACK = [
@@ -541,92 +540,76 @@ server.registerTool(
   }
 );
 
-server.registerTool(
-  "validate_melonity_api_usage",
-  {
-    description: "Сверяет вызовы вида Namespace.Method(...) в исходниках проекта с namespace/class members из текущих официальных declarations/*.d.ts. Это статический эвристический аудит, не полная проверка типов.",
-    annotations: { readOnlyHint: true, openWorldHint: false },
-    inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
-  },
-  async ({ projectPath }) => {
+const readOnly = { readOnlyHint: true, openWorldHint: false };
+const symbolInput = z.object({ symbol: z.string().trim().min(1).max(160) });
+const declarationPath = z.string().min(1).max(240);
+const offset = z.number().int().min(0).optional();
+
+function offline<T>(fn: () => T) {
+  try { return textResponse(fn()); } catch (error) { return errorResponse(error); }
+}
+
+server.registerTool("get_api_signature", {
+  description: "Exact API symbol, inherited declaration, overloads, provenance and deprecation. Example Hero.GetHealth.",
+  annotations: readOnly, inputSchema: symbolInput
+}, async ({ symbol }) => offline(() => signature(symbol)));
+
+server.registerTool("get_class_hierarchy", {
+  description: "Show API ancestors, direct children, and members grouped by declaring class or interface.",
+  annotations: readOnly, inputSchema: z.object({ name: z.string().trim().min(1).max(160) })
+}, async ({ name }) => offline(() => hierarchy(name)));
+
+server.registerTool("find_api_examples", {
+  description: "Find type-tested DevKit examples by API symbol, owner or member name.",
+  annotations: readOnly, inputSchema: symbolInput
+}, async ({ symbol }) => offline(() => findExamples(symbol)));
+
+server.registerTool("find_similar_methods", {
+  description: "Rank public method and function names by edit distance, optionally qualified by owner.",
+  annotations: readOnly, inputSchema: symbolInput.extend({ limit: z.number().int().min(1).max(10).optional() })
+}, async ({ symbol, limit }) => offline(() => similar(symbol, limit)));
+
+server.registerTool("suggest_api_fix", {
+  description: "Suggest a close API spelling, or show verified overloads to check an existing call. No edits.",
+  annotations: readOnly, inputSchema: symbolInput
+}, async ({ symbol }) => offline(() => suggest(symbol)));
+
+server.registerTool("generate_type_definitions", {
+  description: "Return a page of normalized .d.ts text. Use a catalog path such as declarations/menu.d.ts and follow nextOffset.",
+  annotations: readOnly, inputSchema: z.object({ path: declarationPath, offset, length: z.number().int().min(1).max(48000).optional() })
+}, async input => offline(() => generateDefinitions(input.path, input.offset, input.length)));
+
+server.registerTool("compare_api_versions", {
+  description: "Compare one complete supplied .d.ts file against its pinned catalog path. Returns 50 grouped symbol changes per page.",
+  annotations: readOnly, inputSchema: z.object({ path: declarationPath, declarations: z.string().max(8000000), offset })
+}, async input => offline(() => compareVersions(input.path, input.declarations, input.offset)));
+
+server.registerTool("analyze_script", {
+  description: "Strict offline AST analysis of a script against the pinned API. Includes type diagnostics, observed calls and assertions.",
+  annotations: readOnly, inputSchema: z.object({ source: z.string().min(1).max(200000), language: z.enum(["ts", "tsx", "js", "jsx"]).default("ts") })
+}, async ({ source, language }) => offline(() => analyze(new Map([["script." + language, source]]))));
+
+for (const name of ["check_api_compatibility", "validate_melonity_api_usage"]) {
+  server.registerTool(name, {
+    description: "Check project scripts against the pinned public API using strict TypeScript AST analysis. Ignores local declarations and tsconfig.",
+    annotations: readOnly, inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
+  }, async ({ projectPath }) => {
     try {
       const root = await projectRoot(projectPath);
-      const tree = await templateTree();
-      const declarationPaths = tree.paths.filter((p) => p.startsWith("declarations/") && p.endsWith(".d.ts")).slice(0, 150);
-      if (!declarationPaths.length) throw new Error("В официальном шаблоне не найдены declarations/*.d.ts.");
-
-      const declarations = await mapLimit(declarationPaths, 8, async (p) => {
-        try { return await getTemplateFile(p); } catch { return ""; }
-      });
-      const memberIndex = new Map<string, Set<string>>();
-      const globalFunctions = new Set<string>();
-      for (const declaration of declarations) {
-        for (const [container, members] of extractApiMembers(declaration)) {
-          const current = memberIndex.get(container) ?? new Set<string>();
-          for (const member of members) current.add(member);
-          memberIndex.set(container, current);
-        }
-        for (const fn of extractGlobalFunctions(declaration)) globalFunctions.add(fn);
+      const paths = await walkProject(root);
+      if (paths.length >= MAX_PROJECT_FILES) throw new Error("Project scan limit reached. Select a smaller source folder.");
+      const files = new Map<string, string>();
+      let bytes = 0;
+      for (const path of paths.filter(p => /\.(?:ts|tsx|js|jsx)$/i.test(p) && !/\.d\.ts$/i.test(p))) {
+        const text = await readProjectFile(root, path, 512000);
+        bytes += Buffer.byteLength(text);
+        if (bytes > 8000000) throw new Error("Project exceeds 8 MB. Select a smaller source folder.");
+        files.set(path, text);
       }
-
-      const sourcePaths = (await walkProject(root)).filter((p) => /\.(?:ts|tsx|js|jsx)$/i.test(p));
-      const issues: Array<{ path: string; line: number; call: string; message: string }> = [];
-      let checkedCalls = 0;
-      for (const sourcePath of sourcePaths) {
-        let content = "";
-        try { content = await readProjectFile(root, sourcePath, 200_000); } catch { continue; }
-        const lines = content.split(/\r?\n/);
-        for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-          const line = lines[lineIndex];
-          for (const match of apiCallsOnLine(line)) {
-            const [, container, member] = match;
-            const members = memberIndex.get(container);
-            if (!members) continue;
-            checkedCalls++;
-            if (!members.has(member)) {
-              issues.push({
-                path: sourcePath,
-                line: lineIndex + 1,
-                call: `${container}.${member}()`,
-                message: "Метод не найден в текущих официальных declarations/*.d.ts. Возможно, ошибка в имени, другой версии шаблона или это не Melonity API."
-              });
-            }
-          }
-          for (const match of line.matchAll(/\b(RegisterScript|RegisterFunction|UnregisterFunction|print|warn|error)\s*\(/g)) {
-            checkedCalls++;
-            if (!globalFunctions.has(match[1])) {
-              issues.push({
-                path: sourcePath,
-                line: lineIndex + 1,
-                call: `${match[1]}()`,
-                message: "Глобальная функция не найдена в проверенных официальных декларациях текущей ветки."
-              });
-            }
-          }
-        }
-      }
-
-      return textResponse({
-        source: `https://github.com/${TEMPLATE_REPO}`,
-        branch: TEMPLATE_BRANCH,
-        commit: tree.sha,
-        projectRoot: root,
-        sourceFilesScanned: sourcePaths.length,
-        declarationsRead: declarationPaths.length,
-        recognizedContainers: [...memberIndex.keys()].sort(),
-        callsChecked: checkedCalls,
-        issues: issues.slice(0, 200),
-        issuesTruncated: issues.length > 200,
-        limitations: [
-          "Проверяются только вызовы Namespace.Method(...) для контейнеров, найденных в официальных декларациях, и небольшой набор глобальных функций.",
-          "Вызовы методов экземпляров (например, hero.GetHealth()) не проверяются, поскольку для этого нужен полноценный анализ типов.",
-          "Отсутствие метода в текущей ветке шаблона не доказывает, что метода нет в старой/кастомной версии клиента.",
-          "Это эвристика; для строгой проверки запускай check_melonity_types на проекте с declarations нужной версии."
-        ]
-      });
+      return textResponse({ projectRoot: root, ...analyze(files) });
     } catch (error) { return errorResponse(error); }
-  }
-);
+  });
+}
 
 server.registerTool(
   "diagnose_melonity_error",

@@ -4,7 +4,6 @@ import test from "node:test";
 import ts from "typescript";
 import { searchApiCatalog } from "../src/api-catalog.js";
 import { loadEntries, manifest, commit } from "../src/api-catalog.generated.js";
-import { apiCallsOnLine, extractApiMembers } from "../src/core.js";
 
 test("exact symbol wins over a longer name and links to a pinned source line", () => {
   const { results, total } = searchApiCatalog(" entitysystem . getlocalhero() ", 1);
@@ -30,16 +29,6 @@ test("bounded results, literal search and no matches", () => {
   assert.deepEqual(searchApiCatalog("   ").results, []);
   assert.equal(searchApiCatalog(".*").total, 0);
   assert.equal(searchApiCatalog("noSuchApiSymbol").total, 0);
-});
-
-test("simple generic calls and merged namespaces are recognized by the validator", () => {
-  const declarations = [
-    "declare namespace Lookup { function Get<T = Entity>(key: number): T | null; }",
-    "declare namespace Lookup { function Count(): number; }"
-  ].join("\n");
-  assert.deepEqual([...extractApiMembers(declarations).get("Lookup")!], ["Get", "Count"]);
-  const calls = [...apiCallsOnLine("Lookup.Get<Hero>(1); Lookup.Count();")];
-  assert.deepEqual(calls.map(m => m.slice(1, 3)), [["Lookup", "Get"], ["Lookup", "Count"]]);
 });
 
 test("test-only contracts match the pinned public signatures", () => {
