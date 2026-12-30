@@ -1,0 +1,80 @@
+name: Sync Melonity declarations
+
+on:
+  schedule:
+    - cron: '27 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-melonity-declarations
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: melonity-public/template-custom-scripts
+          ref: main
+          path: .upstream
+          persist-credentials: false
+      - name: Compare declaration trees
+        id: source
+        run: |
+          tree=$(git -C .upstream rev-parse HEAD:declarations)
+          if [[ "$tree" == "$(node -p "require('./MCP/server/catalog/manifest.json').tree")" ]]; then
+            echo "Upstream declaration tree is unchanged." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "branch=sync/melonity-$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.source.outputs.changed == 'true'
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Regenerate and verify the snapshot
+        if: steps.source.outputs.changed == 'true'
+        working-directory: MCP/server
+        run: |
+          npm ci --ignore-scripts
+          npm run catalog -- ../../.upstream --update
+          npm run catalog -- ../../.upstream --check
+          npm run check:types
+          npm run build
+          npm test
+      - name: Open a review for the new version
+        if: steps.source.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.source.outputs.branch }}
+        run: |
+          gh auth setup-git
+          sha=$(git -C .upstream rev-parse HEAD)
+          if ! git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- MCP/server/catalog/{manifest.json,api.br,protobuf.br}
+            git commit -m "Sync public Melonity declarations at $sha"
+            git push origin "HEAD:refs/heads/$BRANCH"
+          fi
+          url=$(gh pr list --head "$BRANCH" --base main --state all --json url --jq '.[0].url // empty')
+          if [[ -z "$url" ]]; then
+            echo "Review branch: https://github.com/$GITHUB_REPOSITORY/compare/main...$BRANCH" >> "$GITHUB_STEP_SUMMARY"
+            url=$(gh pr create --head "$BRANCH" --base main \
+              --title "Update Melonity declarations to ${sha:0:10}" \
+              --body "Regenerated the offline index from https://github.com/melonity-public/template-custom-scripts/commit/$sha. Catalog verification, type checks, build and tests passed in this sync run.")
+          fi
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"

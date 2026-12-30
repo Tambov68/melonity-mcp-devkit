@@ -80,7 +80,7 @@ declare interface ScriptDescription {
   OnUpdate?: () => void;
 }
 
-declare function RegisterScript(scriptDeclaration: ScriptDescription, scriptName?: string): void;
+declare function RegisterScript(scriptDeclaration: ScriptDescription, scriptName: string): void;
 
 declare type LocaleVariant = "en" | "ru" | "cn" | "es";
 declare type MenuLocale = LocaleVariant;
