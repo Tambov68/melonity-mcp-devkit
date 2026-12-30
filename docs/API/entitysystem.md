@@ -6,6 +6,10 @@
 
 `EntitySystem` предоставляет методы для получения различных типов объектов в игре: героев, крипов, курьеров, рун и т.д.
 
+## Проверка версии
+
+[Справочник сигнатур](./verified.md) основан на [entity_system.d.ts](https://github.com/melonity-public/template-custom-scripts/blob/b8a7fa99feb34d9ce219c888e9047fb08a5306d4/declarations/entity_system.d.ts). В этом срезе есть `GetNPCsList()` и `GetEntitiesList()`. Для снарядов объявлены отдельные `GetTargetProjectileList()` и `GetLinearProjectileList()`. Примеры ниже с `GetCreepsList`, `GetTowersList`, `GetBarracksList`, `GetShopsList` и `GetProjectilesList` зависят от версии и отсутствуют в этом файле объявлений.
+
 ## Methods
 
 ### GetLocalHero(): Hero | null
@@ -47,6 +51,7 @@ for (const hero of allHeroes) {
 **Filtering by team:**
 ```typescript
 const localHero = EntitySystem.GetLocalHero();
+if (!localHero) return;
 const myTeam = localHero.GetTeamNum();
 
 const allies = allHeroes.filter(h => h.GetTeamNum() === myTeam);
@@ -64,6 +69,7 @@ const creeps = EntitySystem.GetCreepsList();
 
 // Только вражеские lane creeps рядом
 const localHero = EntitySystem.GetLocalHero();
+if (!localHero) return;
 const nearbyEnemyCreeps = creeps.filter(creep => {
     if (!creep.IsAlive() || creep.IsDormant()) return false;
     if (creep.GetTeamNum() === localHero.GetTeamNum()) return false;
@@ -83,7 +89,7 @@ console.log(`${nearbyEnemyCreeps.length} enemy creeps nearby`);
 
 ---
 
-### GetCouriersList(): NPC[]
+### GetCouriersList(): Courier[]
 
 Возвращает всех курьеров в игре.
 
@@ -99,7 +105,7 @@ if (myCourier) {
 
 ---
 
-### GetRunesList(): NPC[]
+### GetRunesList(): Rune[]
 
 Возвращает все руны на карте (bounty runes, power runes).
 
@@ -245,14 +251,14 @@ for (const proj of projectiles) {
 
 ---
 
-### GetAllEntities(): Entity[]
+### GetEntitiesList(): Entity[]
 
 Возвращает ВСЕ entities в игре (редко нужно).
 
 **Warning:** Очень большой список, используйте осторожно!
 
 ```typescript
-const allEntities = EntitySystem.GetAllEntities();
+const allEntities = EntitySystem.GetEntitiesList();
 console.log(`Total entities: ${allEntities.length}`);
 
 // Фильтруем нужные

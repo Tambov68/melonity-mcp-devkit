@@ -6,10 +6,12 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { type RuntimeToolSpec } from "./runtime-bridge.js";
 import { EmbeddedBridgeAdapter } from "./embedded-bridge-adapter.js";
+import { searchApiCatalog } from "./api-catalog.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
   IGNORED_DIRS,
+  apiCallsOnLine,
   diagnoseError,
   extractApiMembers,
   extractGlobalFunctions,
@@ -21,6 +23,8 @@ import {
 } from "./core.js";
 
 const execFileAsync = promisify(execFile);
+const SERVER_VERSION = "3.1.0";
+const USER_AGENT = "melonity-script-developer-mcp/" + SERVER_VERSION;
 const DOCS_ORIGIN = "https://docs.melonity.gg";
 const DOCS_FALLBACK = [
   `${DOCS_ORIGIN}/en/`,
@@ -55,7 +59,7 @@ function putCache<T>(key: string, value: T, ttlMs = 10 * 60_000): T {
 
 async function fetchText(url: string, maxBytes = 2_000_000): Promise<{ text: string; url: string }> {
   const response = await fetch(url, {
-    headers: { "User-Agent": "melonity-script-developer-mcp/2.0" },
+    headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(15_000),
     redirect: "follow"
   });
@@ -132,7 +136,7 @@ type GitTree = { sha: string; paths: string[] };
 async function githubJson(url: string): Promise<any> {
   const headers: Record<string, string> = {
     "Accept": "application/vnd.github+json",
-    "User-Agent": "melonity-script-developer-mcp/2.0",
+    "User-Agent": USER_AGENT,
     "X-GitHub-Api-Version": "2022-11-28"
   };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
@@ -252,7 +256,7 @@ function errorResponse(error: unknown) {
 
 const server = new McpServer({
   name: "melonity-script-developer",
-  version: "2.0.0",
+  version: SERVER_VERSION,
   description: "Read-only Melonity documentation and local JavaScript/TypeScript project analysis tools."
 });
 
@@ -355,6 +359,19 @@ server.registerTool(
       });
     } catch (error) { return errorResponse(error); }
   }
+);
+
+server.registerTool(
+  "search_melonity_api_catalog",
+  {
+    description: "Ищет сигнатуры в локальном срезе официальных объявлений. Примеры запросов — Menu.AddToggle, GetLocalHero, Renderer.SetDrawColor. Возвращает версию, файл и строку. Справочник охватывает часть API.",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: z.object({
+      query: z.string().trim().min(1).max(200),
+      maxResults: z.number().int().min(1).max(20).optional()
+    })
+  },
+  async ({ query, maxResults }) => textResponse(searchApiCatalog(query, maxResults))
 );
 
 server.registerTool(
@@ -549,8 +566,7 @@ server.registerTool(
         const lines = content.split(/\r?\n/);
         for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
           const line = lines[lineIndex];
-          const callPattern = /\b([A-Z][A-Za-z0-9_$]*)\.([A-Za-z_$][\w$]*)\s*\(/g;
-          for (const match of line.matchAll(callPattern)) {
+          for (const match of apiCallsOnLine(line)) {
             const [, container, member] = match;
             const members = memberIndex.get(container);
             if (!members) continue;

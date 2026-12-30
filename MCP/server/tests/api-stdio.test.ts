@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+test("MCP stdio returns verified signatures without access to a game installation", { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "devkit-stdio-"));
+  const log = join(dir, "test.log");
+  await writeFile(log, "");
+  const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../src/index.ts", import.meta.url))], {
+    env: { ...process.env, MELONITY_LOG_PATH: log, MELONITY_BRIDGE_SCRIPT_PATH: join(dir, "unused.js") }
+  });
+  const lines = createInterface({ input: child.stdout });
+  const iterator = lines[Symbol.asyncIterator]();
+  let diagnostics = "";
+  child.stderr.setEncoding("utf8").on("data", chunk => { diagnostics += chunk; });
+  t.after(async () => {
+    lines.close();
+    if (child.exitCode === null && child.signalCode === null) {
+      const closed = once(child, "close");
+      child.kill();
+      await closed;
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+  const send = (method: string, params: object, id?: number) =>
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n");
+  async function response(id: number) {
+    for (;;) {
+      const next = await iterator.next();
+      assert.equal(next.done, false, diagnostics);
+      const message = JSON.parse(next.value);
+      assert.equal(message.jsonrpc, "2.0");
+      if (message.id !== id) continue; // list_changed notifications can arrive during startup
+      assert.equal(message.error, undefined, JSON.stringify(message.error));
+      return message.result;
+    }
+  }
+
+  send("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } }, 1);
+  const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal((await response(1)).serverInfo.version, manifest.version);
+  send("notifications/initialized", {});
+  send("tools/list", {}, 2);
+  const tool = (await response(2)).tools.find((item: { name: string }) => item.name === "search_melonity_api_catalog");
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.annotations.openWorldHint, false);
+  send("tools/call", { name: tool.name, arguments: { query: "Menu.AddMultiSelect", maxResults: 1 } }, 3);
+  const result = await response(3);
+  assert.ok(!result.isError);
+  const data = JSON.parse(result.content[0].text);
+  assert.equal(data.results.length, 1);
+  assert.match(data.results[0].signature, /MenuOption<boolean\[\]>$/);
+});

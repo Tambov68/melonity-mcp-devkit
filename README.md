@@ -2,13 +2,13 @@
 
 # 🎮 Melonity MCP Development Kit
 
-**Autonomous AI-Powered Scripting for Dota 2**
+**DevKit 2.0 · TypeScript reference and MCP tools for Melonity**
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/yourusername/melonity-mcp-devkit/releases)
+[![Version](https://img.shields.io/badge/MCP-3.1.0-blue.svg)](https://github.com/Tambov68/melonity-mcp-devkit/blob/main/MCP/server/package.json)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-blue.svg)](https://www.microsoft.com/windows)
-[![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue.svg)](https://www.typescriptlang.org/)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)](https://www.typescriptlang.org/)
 [![Dota 2](https://img.shields.io/badge/Dota%202-Melonity-red.svg)](https://melonity.dev)
 
 [Features](#-features) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [Examples](#-examples) • [Contributing](#-contributing)
@@ -19,16 +19,24 @@
 
 ## 📖 Overview
 
-**Melonity MCP Development Kit** is a complete, autonomous package for developing Dota 2 scripts using AI assistants. Unlike other solutions that require manual setup and reading through scattered documentation, this kit provides everything in one place with **one-click installation**.
+The kit combines a local MCP server, a searchable API reference and a test contract for the runtime bridge. The [verified API guide](docs/API/verified.md) covers common type and nullability mistakes.
 
-### Why This Kit?
+### Offline API search
 
-- 🚀 **One-Click Setup** — `setup.ps1` installs everything automatically
-- 🤖 **AI-Ready** — Claude Code & any AI assistant instantly understand Melonity API
-- 📚 **Complete Documentation** — 7 API references + 8000+ words of guides
-- 💡 **Working Examples** — 5 scripts from simple to advanced
-- 🌍 **Bilingual** — Russian API docs + English main documentation
-- 🔧 **13 MCP Tools** — Ready-to-use tools for runtime interaction
+After building the server, call `search_melonity_api_catalog` with `{"query":"EntitySystem.GetLocalHero"}`. The top result shows `GetLocalHero(): Hero | null` and links to the exact declaration on GitHub. The catalog contains 626 public signatures from 18 selected API types and namespaces. It works without a running game or a network connection.
+
+For the server alone, use Node.js 20+ and npm from the repository root.
+
+```powershell
+cd MCP/server
+npm ci
+npm run check:types
+npm run build
+npm test
+npm start
+```
+
+See the [server guide](MCP/server/README.md) for MCP client configuration. The optional in-game bridge uses a separate setup.
 
 **Perfect for:**
 - 🎯 Beginners — automated setup, clear examples
@@ -49,7 +57,7 @@
 - 📦 **Self-Contained** — everything in one package
 - 🔄 **Auto-Reload** — scripts reload automatically in Melonity
 - 🎨 **5 Ready Examples** — from healthbars to combo executors
-- 📖 **7 API Docs** — complete reference for all classes
+- 📖 **API guides** — verified signatures and usage examples
 
 </td>
 <td width="50%">
@@ -57,9 +65,9 @@
 ### 🤖 For AI Assistants
 
 - 📚 **8000+ Words** of structured documentation
-- 🎯 **Clear API Reference** — all methods with examples
+- 🎯 **API reference** — linked signatures and examples
 - 💡 **Common Patterns** — best practices included
-- 🔍 **13 MCP Tools** — runtime bridge + documentation search
+- 🔍 **MCP tools** — offline lookup, project checks and runtime bridge
 - ⚙️ **Claude Code Skill** — fast access via `/melonity`
 
 </td>
@@ -74,7 +82,7 @@
 
 - Windows 10/11
 - [Melonity](https://melonity.dev) installed
-- Node.js 18+ (checked by setup script)
+- Node.js 20+ and npm
 - PowerShell
 
 ### Installation
@@ -83,10 +91,10 @@
 
 ```powershell
 # 1. Download and extract
-# Download Melonity-MCP-DevKit-v1.0.zip from Releases
+# Download the repository ZIP from GitHub and extract it
 
 # 2. Run setup
-cd path/to/mcp-server
+cd path/to/melonity-mcp-devkit
 .\setup.ps1
 
 # 3. Restart Claude Code
@@ -109,7 +117,7 @@ In Claude Code, type:
 Check Melonity bridge status
 ```
 
-You should see: **"Bridge online with 13 available tools"** ✅
+Use `bridge_status` to check the connection. Available runtime tools depend on the bridge.
 
 ---
 
@@ -117,10 +125,11 @@ You should see: **"Bridge online with 13 available tools"** ✅
 
 ### API Reference
 
-Complete documentation in `docs/API/`:
+Start with the verified catalog. Older guides include version-specific examples.
 
 | File | Description |
 |------|-------------|
+| [verified.md](docs/API/verified.md) | Offline API search, typed options and nullable lookups |
 | [entitysystem.md](docs/API/entitysystem.md) | Get heroes, creeps, runes, towers |
 | [entity.md](docs/API/entity.md) | Entity/NPC base classes |
 | [renderer.md](docs/API/renderer.md) | Drawing on screen |
@@ -184,6 +193,7 @@ Complete documentation in `docs/API/`:
 ## 🛠️ MCP Tools
 
 **Runtime Tools** (execute in-game):
+- `bridge_status` and `consume_logs` — inspect the bridge and read logs
 - `ping` — verify connection
 - `get_heroes` — get hero information
 - `get_entity_list` — list all entities
@@ -191,13 +201,17 @@ Complete documentation in `docs/API/`:
 - `get_entities_position` — get positions
 - `reload_scripts` — reload Melonity scripts
 
-**Documentation Tools**:
+**Documentation tools**
+- `search_melonity_api_catalog` — search pinned signatures offline, including overloads
+- `get_melonity_doc` — read an official documentation page
 - `search_melonity_docs` — search official docs
 - `get_melonity_api_declaration` — get .d.ts files
 - `search_official_melonity_template` — search template
 
 **Project Tools**:
 - `inspect_melonity_project` — analyze project structure
+- `search_melonity_project` and `read_melonity_project_file` — browse a local project
+- `diagnose_melonity_error` — explain common errors
 - `check_melonity_types` — validate TypeScript
 - `validate_melonity_api_usage` — check API calls
 
@@ -366,8 +380,8 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) file for
 ## 📞 Support
 
 - 📖 **Documentation**: [docs/README.md](docs/README.md)
-- 🐛 **Issues**: [GitHub Issues](https://github.com/yourusername/melonity-mcp-devkit/issues)
-- 💬 **Discussions**: [GitHub Discussions](https://github.com/yourusername/melonity-mcp-devkit/discussions)
+- 🐛 **Issues**: [GitHub Issues](https://github.com/Tambov68/melonity-mcp-devkit/issues)
+- 💬 **Discussions**: [GitHub Discussions](https://github.com/Tambov68/melonity-mcp-devkit/discussions)
 - 🌐 **Melonity**: https://melonity.dev
 
 ---
