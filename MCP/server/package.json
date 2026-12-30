@@ -1,6 +1,6 @@
 {
   "name": "melonity-script-developer-mcp",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "private": true,
   "description": "Melonity documentation, local project analysis, and authenticated localhost runtime MCP bridge",
   "type": "module",
@@ -13,7 +13,7 @@
     "dev": "tsx watch src/index.ts",
     "catalog": "node scripts/generate-api-catalog.mjs",
     "check:types": "tsc -p tsconfig.test.json && tsc -p ../runtime/tsconfig.test.json",
-    "test": "tsx --test tests/core.test.ts tests/runtime-bridge.test.ts tests/api-catalog.test.ts tests/api-stdio.test.ts"
+    "test": "tsx --test tests/core.test.ts tests/runtime-bridge.test.ts tests/api-catalog.test.ts tests/api-stdio.test.ts tests/analysis.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",

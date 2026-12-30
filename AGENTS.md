@@ -17,6 +17,6 @@ Keep stdout reserved for MCP JSON-RPC. Use stderr for diagnostics. Exercise chan
 
 ## Updating the API index
 
-Read `MCP/server/catalog/manifest.json` for the template repository, source commit, and per-file counts. Change `scripts/generate-api-catalog.mjs` for extraction logic. Regenerate the two Brotli files from a local Git clone of the public template. From `MCP/server`, run `npm run catalog -- <clone> --check` to compare with the pinned Git objects. Use `--update` only for an intentional move to the clone's HEAD. Inspect the declaration diff, run the checks above and keep the manifest and both files together.
+Read `MCP/server/catalog/manifest.json` for the template repository, source commit, and per-file counts. The generator and the version comparison tool share `scripts/symbols.mjs`. Regenerate the three Brotli files from a local Git clone of the public template. From `MCP/server`, run `npm run catalog -- <clone> --check` to compare with the pinned Git objects. Use `--update` only for an intentional move to the clone's HEAD. Inspect the declaration diff, run the checks above and keep the manifest and all three files together.
 
 Keep public signatures traceable to their source file and line. Do not copy private bundles, logs, project paths, or credentials into the catalog or examples. Existing API guides may describe other versions. Use the user's installed declarations to resolve project-specific discrepancies.

@@ -2,9 +2,9 @@
 
 # 🎮 Melonity MCP Development Kit
 
-**DevKit 2.1 · TypeScript reference and MCP tools for Melonity**
+**DevKit 2.4 · TypeScript reference and MCP tools for Melonity**
 
-[![Version](https://img.shields.io/badge/MCP-3.2.0-blue.svg)](https://github.com/Tambov68/melonity-mcp-devkit/blob/main/MCP/server/package.json)
+[![Version](https://img.shields.io/badge/MCP-3.3.0-blue.svg)](https://github.com/Tambov68/melonity-mcp-devkit/blob/main/MCP/server/package.json)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-blue.svg)](https://www.microsoft.com/windows)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
@@ -23,7 +23,11 @@ The kit combines a local MCP server, a searchable API reference and a test contr
 
 ### Offline API search
 
-After building the server, call `search_melonity_api_catalog` with `{"query":"EntitySystem.GetLocalHero"}`. The top result shows `GetLocalHero(): Hero | null` and links to the exact declaration on GitHub. The 2.1 snapshot covers all 69 official declaration files. Its 26,890 entries include 5,581 API symbols and 21,309 protobuf symbols. Use `scope` to narrow the results to `api` or `protobuf`. The [manifest](MCP/server/catalog/manifest.json) records the current revision and per-file counts. It works without a running game or a network connection.
+After building the server, call `search_melonity_api_catalog` with `{"query":"EntitySystem.GetLocalHero"}`. The top result shows `GetLocalHero(): Hero | null` and links to the exact declaration on GitHub. The 2.4 snapshot covers all 69 official declaration files. Its 26,890 entries include 5,581 API symbols and 21,309 protobuf symbols. Use `scope` to narrow the results to `api` or `protobuf`. The [manifest](MCP/server/catalog/manifest.json) records the current revision and per-file counts. It works without a running game or a network connection.
+
+### Offline analysis in DevKit 2.4
+
+Call `analyze_script` with `{"source":"EntitySystem.GetLocalHero().GetHealth()"}` to see the nullable receiver diagnostic. Use `get_api_signature` with `{"symbol":"Hero.GetHealth"}` to find the declaration on `Entity`. The [nine new tools](docs/API/verified.md#анализ-скриптов-в-devkit-24) also cover hierarchy, examples, spelling suggestions, project checks, declaration generation and version comparison.
 
 For the server alone, use Node.js 20+ and npm from the repository root.
 
@@ -221,7 +225,7 @@ Start with the verified catalog. Older guides include version-specific examples.
 - `search_melonity_project` and `read_melonity_project_file` — browse a local project
 - `diagnose_melonity_error` — explain common errors
 - `check_melonity_types` — validate TypeScript
-- `validate_melonity_api_usage` — check API calls
+- `validate_melonity_api_usage` — offline alias for `check_api_compatibility`
 
 ---
 
