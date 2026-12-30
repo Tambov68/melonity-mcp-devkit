@@ -1,30 +1,46 @@
-import { commit, entries, repository } from "./api-catalog.generated.js";
+import { commit, loadEntries, repository, type CatalogScope, type Entry } from "./api-catalog.generated.js";
 
-const index = entries.map(entry => {
-  const { owner, name, signature, path, line } = entry;
-  const symbol = name === owner ? name : owner + "." + name;
+function prepare(entry: Entry) {
+  const { owner, name, signature } = entry;
+  const symbol = owner ? owner + "." + name : name;
   return {
-    symbol: symbol.toLowerCase(),
-    name: name.toLowerCase(),
-    owner: owner.toLowerCase(),
-    text: (symbol + " " + signature).toLowerCase(),
-    result: { ...entry, symbol, url: `https://github.com/${repository}/blob/${commit}/${path}#L${line}` }
+    entry, symbol, key: symbol.toLowerCase(), name: name.toLowerCase(), owner: owner.toLowerCase(),
+    text: (symbol + " " + signature).toLowerCase()
   };
-});
+}
 
-export function searchApiCatalog(query: string, maxResults = 8) {
+type Item = ReturnType<typeof prepare>;
+const cache = new Map<CatalogScope, Item[]>();
+function index(scope: CatalogScope) {
+  if (!cache.has(scope)) cache.set(scope, loadEntries(scope).map(prepare));
+  return cache.get(scope)!;
+}
+
+export function searchApiCatalog(query: string, maxResults = 8, scope: CatalogScope | "all" = "all", offset = 0) {
   const key = query.trim().toLowerCase().replace(/\(\)$/, "").replace(/\s*\.\s*/g, ".");
   const terms = key.split(/\s+/);
-  const hits = index.flatMap(item => {
-    if (!key || !terms.every(term => item.text.includes(term))) return [];
-    const score = item.symbol === key ? 6 : item.name === key ? 5 : item.owner === key ? 4 :
-      item.symbol.startsWith(key) ? 3 : item.name.startsWith(key) ? 2 : item.symbol.includes(key) ? 1 : 0;
-    return [{ score, result: item.result }];
+  const hits: { score: number; item: Item }[] = [];
+  const scopes: CatalogScope[] = scope === "all" ? ["api", "protobuf"] : [scope];
+  if (key) for (const part of scopes) {
+    for (const item of index(part)) {
+      if (!terms.every(term => item.text.includes(term))) continue;
+      const score = item.key === key ? 6 : item.name === key ? 5 : item.owner === key ? 4 :
+        item.key.startsWith(key) ? 3 : item.name.startsWith(key) ? 2 :
+        terms.includes(item.name) || terms.includes(item.key) ? 1.5 : item.key.includes(key) ? 1 : 0;
+      hits.push({ score, item });
+    }
+  }
+  hits.sort((a, b) => b.score - a.score || a.item.symbol.localeCompare(b.item.symbol, "en")
+    || a.item.entry.line - b.item.entry.line);
+  const results = hits.slice(offset, offset + Math.min(20, Math.max(1, maxResults))).map(({ item }) => {
+    const { entry, symbol } = item;
+    const { path, line, signature } = entry;
+    const truncated = signature.length > 1200;
+    return {
+      ...entry, symbol, truncated, signature: truncated ? signature.slice(0, 1199) + "…" : signature,
+      url: `https://github.com/${repository}/blob/${commit}/${path}#L${line}`
+    };
   });
-  hits.sort((a, b) => b.score - a.score || a.result.symbol.localeCompare(b.result.symbol, "en")
-    || a.result.line - b.result.line);
-  return {
-    repository, commit, scope: "selected public declarations", total: hits.length,
-    results: hits.slice(0, Math.min(20, Math.max(1, maxResults))).map(hit => hit.result)
-  };
+  const nextOffset = offset + results.length < hits.length ? offset + results.length : null;
+  return { repository, commit, scope, total: hits.length, offset, nextOffset, results };
 }

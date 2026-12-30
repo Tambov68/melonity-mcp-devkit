@@ -1,6 +1,6 @@
 {
   "name": "melonity-script-developer-mcp",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "description": "Melonity documentation, local project analysis, and authenticated localhost runtime MCP bridge",
   "type": "module",
@@ -18,12 +18,12 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
     "tail": "^2.2.6",
+    "typescript": "5.9.3",
     "zod": "^4.1.12"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@types/tail": "^2.2.3",
-    "tsx": "^4.19.3",
-    "typescript": "^5.9.3"
+    "tsx": "^4.19.3"
   }
 }

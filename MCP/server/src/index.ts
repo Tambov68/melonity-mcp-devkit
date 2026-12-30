@@ -23,7 +23,7 @@ import {
 } from "./core.js";
 
 const execFileAsync = promisify(execFile);
-const SERVER_VERSION = "3.1.0";
+const SERVER_VERSION = "3.2.0";
 const USER_AGENT = "melonity-script-developer-mcp/" + SERVER_VERSION;
 const DOCS_ORIGIN = "https://docs.melonity.gg";
 const DOCS_FALLBACK = [
@@ -162,7 +162,7 @@ async function getTemplateFile(filePath: string): Promise<string> {
   const old = cached<string>(key);
   if (old) return old;
   const rawUrl = `https://raw.githubusercontent.com/${TEMPLATE_REPO}/${encodeURIComponent(TEMPLATE_BRANCH)}/${filePath.split("/").map(encodeURIComponent).join("/")}`;
-  const fetched = await fetchText(rawUrl, 1_000_000);
+  const fetched = await fetchText(rawUrl, 3_000_000);
   if (new URL(fetched.url).hostname !== "raw.githubusercontent.com") {
     throw new Error("Официальный шаблон перенаправил запрос на неожиданный домен.");
   }
@@ -364,14 +364,16 @@ server.registerTool(
 server.registerTool(
   "search_melonity_api_catalog",
   {
-    description: "Ищет сигнатуры в локальном срезе официальных объявлений. Примеры запросов — Menu.AddToggle, GetLocalHero, Renderer.SetDrawColor. Возвращает версию, файл и строку. Справочник охватывает часть API.",
+    description: "Локальный поиск по официальным объявлениям Melonity. Имена, поля, методы, перечисления и protobuf. Примеры запросов — Menu.AddToggle, ScriptDescription.OnUpdate, Enum.MatchGroup. Результат содержит коммит и строку.",
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: z.object({
       query: z.string().trim().min(1).max(200),
-      maxResults: z.number().int().min(1).max(20).optional()
+      maxResults: z.number().int().min(1).max(20).optional(),
+      scope: z.enum(["api", "protobuf", "all"]).optional(),
+      offset: z.number().int().min(0).optional()
     })
   },
-  async ({ query, maxResults }) => textResponse(searchApiCatalog(query, maxResults))
+  async ({ query, maxResults, scope, offset }) => textResponse(searchApiCatalog(query, maxResults, scope, offset))
 );
 
 server.registerTool(
@@ -379,9 +381,9 @@ server.registerTool(
   {
     description: "Загружает один конкретный .d.ts из папки declarations официального шаблона Melonity.",
     annotations: { readOnlyHint: true, openWorldHint: true },
-    inputSchema: z.object({ path: z.string().min(1).max(240) })
+    inputSchema: z.object({ path: z.string().min(1).max(240), offset: z.number().int().min(0).optional() })
   },
-  async ({ path: filePath }) => {
+  async ({ path: filePath, offset = 0 }) => {
     try {
       if (!filePath.startsWith("declarations/") || !filePath.endsWith(".d.ts") || filePath.includes("..")) {
         throw new Error("Разрешены только .d.ts внутри declarations/.");
@@ -393,7 +395,9 @@ server.registerTool(
         branch: TEMPLATE_BRANCH,
         commit: tree.sha,
         path: filePath,
-        content: content.slice(0, MAX_TEXT)
+        offset,
+        nextOffset: offset + MAX_TEXT < content.length ? offset + MAX_TEXT : null,
+        content: content.slice(offset, offset + MAX_TEXT)
       });
     } catch (error) { return errorResponse(error); }
   }
@@ -490,16 +494,24 @@ server.registerTool(
 server.registerTool(
   "check_melonity_types",
   {
-    description: "Запускает локальный TypeScript compiler только в режиме --noEmit. Не запускает npm scripts, webpack, пользовательский JavaScript или игру.",
+    description: "Проверяет типы без выпуска JavaScript. По умолчанию использует tsc проекта. strict=true включает строгую проверку компилятором DevKit с диагностикой по файлам и строкам.",
     annotations: { readOnlyHint: true, openWorldHint: false },
-    inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
+    inputSchema: z.object({ projectPath: z.string().min(1).max(1000), strict: z.boolean().optional() })
   },
-  async ({ projectPath }) => {
+  async ({ projectPath, strict = false }) => {
     try {
       const root = await projectRoot(projectPath);
       const tsconfig = path.join(root, "tsconfig.json");
-      const tsc = path.join(root, "node_modules", "typescript", "bin", "tsc");
       try { await fs.access(tsconfig); } catch { throw new Error("В корне проекта не найден tsconfig.json."); }
+      if (strict) {
+        const runner = fileURLToPath(new URL("../scripts/check-strict.mjs", import.meta.url));
+        const { stdout } = await execFileAsync(process.execPath, [runner, tsconfig], {
+          cwd: root, timeout: 60_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true
+        });
+        return textResponse(JSON.parse(stdout));
+      }
+
+      const tsc = path.join(root, "node_modules", "typescript", "bin", "tsc");
       try { await fs.access(tsc); } catch { throw new Error("Локальный TypeScript не установлен. Установи TypeScript в проекте: npm install --save-dev typescript."); }
 
       try {

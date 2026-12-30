@@ -1,0 +1,352 @@
+{
+  "repository": "melonity-public/template-custom-scripts",
+  "commit": "b8a7fa99feb34d9ce219c888e9047fb08a5306d4",
+  "tree": "24c63f68795451ee4644a83b543f198cbf971ba6",
+  "files": [
+    {
+      "path": "declarations/angle.d.ts",
+      "scope": "api",
+      "count": 15
+    },
+    {
+      "path": "declarations/callbacks.d.ts",
+      "scope": "api",
+      "count": 300
+    },
+    {
+      "path": "declarations/camera.d.ts",
+      "scope": "api",
+      "count": 4
+    },
+    {
+      "path": "declarations/chat.d.ts",
+      "scope": "api",
+      "count": 5
+    },
+    {
+      "path": "declarations/color.d.ts",
+      "scope": "api",
+      "count": 24
+    },
+    {
+      "path": "declarations/config.d.ts",
+      "scope": "api",
+      "count": 13
+    },
+    {
+      "path": "declarations/convar.d.ts",
+      "scope": "api",
+      "count": 3
+    },
+    {
+      "path": "declarations/emsg.d.ts",
+      "scope": "api",
+      "count": 868
+    },
+    {
+      "path": "declarations/engine.d.ts",
+      "scope": "api",
+      "count": 61
+    },
+    {
+      "path": "declarations/entity.d.ts",
+      "scope": "api",
+      "count": 503
+    },
+    {
+      "path": "declarations/entity_system.d.ts",
+      "scope": "api",
+      "count": 24
+    },
+    {
+      "path": "declarations/enum.d.ts",
+      "scope": "api",
+      "count": 752
+    },
+    {
+      "path": "declarations/game_manager.d.ts",
+      "scope": "api",
+      "count": 9
+    },
+    {
+      "path": "declarations/game_rules.d.ts",
+      "scope": "api",
+      "count": 35
+    },
+    {
+      "path": "declarations/gameactivity.d.ts",
+      "scope": "api",
+      "count": 1322
+    },
+    {
+      "path": "declarations/gc.d.ts",
+      "scope": "api",
+      "count": 11
+    },
+    {
+      "path": "declarations/global.d.ts",
+      "scope": "api",
+      "count": 236
+    },
+    {
+      "path": "declarations/gridnav.d.ts",
+      "scope": "api",
+      "count": 6
+    },
+    {
+      "path": "declarations/http.d.ts",
+      "scope": "api",
+      "count": 20
+    },
+    {
+      "path": "declarations/humanizer.d.ts",
+      "scope": "api",
+      "count": 16
+    },
+    {
+      "path": "declarations/input.d.ts",
+      "scope": "api",
+      "count": 19
+    },
+    {
+      "path": "declarations/keyvalue.d.ts",
+      "scope": "api",
+      "count": 15
+    },
+    {
+      "path": "declarations/log.d.ts",
+      "scope": "api",
+      "count": 14
+    },
+    {
+      "path": "declarations/matchmaking.d.ts",
+      "scope": "api",
+      "count": 819
+    },
+    {
+      "path": "declarations/menu.d.ts",
+      "scope": "api",
+      "count": 127
+    },
+    {
+      "path": "declarations/minimap.d.ts",
+      "scope": "api",
+      "count": 10
+    },
+    {
+      "path": "declarations/netchannel.d.ts",
+      "scope": "api",
+      "count": 5
+    },
+    {
+      "path": "declarations/netmessages.d.ts",
+      "scope": "api",
+      "count": 16
+    },
+    {
+      "path": "declarations/panorama.d.ts",
+      "scope": "api",
+      "count": 27
+    },
+    {
+      "path": "declarations/particle.d.ts",
+      "scope": "api",
+      "count": 8
+    },
+    {
+      "path": "declarations/profile_changer.d.ts",
+      "scope": "api",
+      "count": 35
+    },
+    {
+      "path": "declarations/protobufs/base_gcmessages.d.ts",
+      "scope": "protobuf",
+      "count": 606
+    },
+    {
+      "path": "declarations/protobufs/clientmessages.d.ts",
+      "scope": "protobuf",
+      "count": 74
+    },
+    {
+      "path": "declarations/protobufs/dota_client_enums.d.ts",
+      "scope": "protobuf",
+      "count": 100
+    },
+    {
+      "path": "declarations/protobufs/dota_clientmessages.d.ts",
+      "scope": "protobuf",
+      "count": 795
+    },
+    {
+      "path": "declarations/protobufs/dota_commonmessages.d.ts",
+      "scope": "protobuf",
+      "count": 189
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_client.d.ts",
+      "scope": "protobuf",
+      "count": 4520
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_client_match_management.d.ts",
+      "scope": "protobuf",
+      "count": 656
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_client_team.d.ts",
+      "scope": "protobuf",
+      "count": 361
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_common.d.ts",
+      "scope": "protobuf",
+      "count": 2096
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_common_lobby.d.ts",
+      "scope": "protobuf",
+      "count": 489
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_common_match_management.d.ts",
+      "scope": "protobuf",
+      "count": 542
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_server.d.ts",
+      "scope": "protobuf",
+      "count": 1975
+    },
+    {
+      "path": "declarations/protobufs/dota_gcmessages_webapi.d.ts",
+      "scope": "protobuf",
+      "count": 464
+    },
+    {
+      "path": "declarations/protobufs/dota_match_metadata.d.ts",
+      "scope": "protobuf",
+      "count": 448
+    },
+    {
+      "path": "declarations/protobufs/dota_modifiers.d.ts",
+      "scope": "protobuf",
+      "count": 63
+    },
+    {
+      "path": "declarations/protobufs/dota_shared_enums.d.ts",
+      "scope": "protobuf",
+      "count": 807
+    },
+    {
+      "path": "declarations/protobufs/dota_usercmd.d.ts",
+      "scope": "protobuf",
+      "count": 21
+    },
+    {
+      "path": "declarations/protobufs/dota_usermessages.d.ts",
+      "scope": "protobuf",
+      "count": 2190
+    },
+    {
+      "path": "declarations/protobufs/econ_gcmessages.d.ts",
+      "scope": "protobuf",
+      "count": 1356
+    },
+    {
+      "path": "declarations/protobufs/econ_shared_enums.d.ts",
+      "scope": "protobuf",
+      "count": 49
+    },
+    {
+      "path": "declarations/protobufs/gameevents.d.ts",
+      "scope": "protobuf",
+      "count": 173
+    },
+    {
+      "path": "declarations/protobufs/gcsdk_gcmessages.d.ts",
+      "scope": "protobuf",
+      "count": 701
+    },
+    {
+      "path": "declarations/protobufs/netmessages.d.ts",
+      "scope": "protobuf",
+      "count": 822
+    },
+    {
+      "path": "declarations/protobufs/network_connection.d.ts",
+      "scope": "protobuf",
+      "count": 124
+    },
+    {
+      "path": "declarations/protobufs/networkbasetypes.d.ts",
+      "scope": "protobuf",
+      "count": 333
+    },
+    {
+      "path": "declarations/protobufs/steammessages.d.ts",
+      "scope": "protobuf",
+      "count": 111
+    },
+    {
+      "path": "declarations/protobufs/steammessages_steamlearn.steamworkssdk.d.ts",
+      "scope": "protobuf",
+      "count": 255
+    },
+    {
+      "path": "declarations/protobufs/steammessages_unified_base.steamworkssdk.d.ts",
+      "scope": "protobuf",
+      "count": 7
+    },
+    {
+      "path": "declarations/protobufs/usercmd.d.ts",
+      "scope": "protobuf",
+      "count": 52
+    },
+    {
+      "path": "declarations/protobufs/usermessages.d.ts",
+      "scope": "protobuf",
+      "count": 929
+    },
+    {
+      "path": "declarations/protobufs/valveextensions.d.ts",
+      "scope": "protobuf",
+      "count": 1
+    },
+    {
+      "path": "declarations/renderer.d.ts",
+      "scope": "api",
+      "count": 185
+    },
+    {
+      "path": "declarations/schema.d.ts",
+      "scope": "api",
+      "count": 4
+    },
+    {
+      "path": "declarations/script.d.ts",
+      "scope": "api",
+      "count": 2
+    },
+    {
+      "path": "declarations/system.d.ts",
+      "scope": "api",
+      "count": 2
+    },
+    {
+      "path": "declarations/timer.d.ts",
+      "scope": "api",
+      "count": 9
+    },
+    {
+      "path": "declarations/tracy.d.ts",
+      "scope": "api",
+      "count": 4
+    },
+    {
+      "path": "declarations/vector.d.ts",
+      "scope": "api",
+      "count": 53
+    }
+  ]
+}

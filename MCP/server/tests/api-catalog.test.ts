@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import { searchApiCatalog } from "../src/api-catalog.js";
-import { entries, commit } from "../src/api-catalog.generated.js";
+import { loadEntries, manifest, commit } from "../src/api-catalog.generated.js";
 import { apiCallsOnLine, extractApiMembers } from "../src/core.js";
 
 test("exact symbol wins over a longer name and links to a pinned source line", () => {
@@ -43,6 +43,7 @@ test("simple generic calls and merged namespaces are recognized by the validator
 });
 
 test("test-only contracts match the pinned public signatures", () => {
+  const entries = loadEntries("api");
   const src = readFileSync(new URL("../../runtime/tests/melonity-api-contract.d.ts", import.meta.url), "utf8");
   const file = ts.createSourceFile("api.d.ts", src, ts.ScriptTarget.Latest, true);
   const printer = ts.createPrinter({ removeComments: true });
@@ -64,4 +65,44 @@ test("test-only contracts match the pinned public signatures", () => {
     }
   }
   assert.deepEqual(checked, owners);
+});
+
+test("every declared file has indexed symbols and a consistent scope", () => {
+  const paths = new Set(manifest.files.map(f => f.path));
+  assert.equal(paths.size, manifest.files.length);
+  for (const scope of ["api", "protobuf"] as const) {
+    const counts = new Map<string, number>();
+    for (const item of loadEntries(scope)) {
+      assert.ok(item.name && item.kind && item.line > 0);
+      assert.ok(paths.has(item.path));
+      assert.equal(item.path.startsWith("declarations/protobufs/"), scope === "protobuf");
+      counts.set(item.path, (counts.get(item.path) ?? 0) + 1);
+    }
+    for (const file of manifest.files.filter(f => f.scope === scope)) {
+      assert.ok(file.count > 0, file.path);
+      assert.equal(counts.get(file.path), file.count);
+    }
+  }
+});
+
+test("global declarations, callbacks, nested enums and protobuf members are searchable", () => {
+  const register = searchApiCatalog("RegisterScript").results[0];
+  assert.equal(register.symbol, "RegisterScript");
+  assert.match(register.signature, /scriptName: string/);
+  assert.equal(searchApiCatalog("ScriptDescription.OnUpdate").results[0].kind, "property");
+  assert.equal(searchApiCatalog("Enum.MatchGroup.WestUS").results[0].kind, "enumMember");
+  const field = "CMsgClientSuspended.time_end";
+  assert.equal(searchApiCatalog(field, 3, "api").total, 0);
+  assert.equal(searchApiCatalog(field, 3, "protobuf").results[0].signature, "time_end: number");
+  assert.equal(searchApiCatalog(field).results[0].symbol, field);
+});
+
+test("pagination keeps overloads in source order", () => {
+  const query = "Renderer.SetDrawColor";
+  const first = searchApiCatalog(query, 1, "api");
+  assert.equal(first.nextOffset, 1);
+  const second = searchApiCatalog(query, 1, "api", first.nextOffset);
+  assert.equal(second.nextOffset, null);
+  assert.ok(first.results[0].line < second.results[0].line);
+  assert.deepEqual(searchApiCatalog(query, 1, "api", 999).results, []);
 });

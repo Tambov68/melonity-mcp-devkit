@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-test("MCP stdio returns verified signatures without access to a game installation", { timeout: 15000 }, async t => {
+test("MCP stdio returns verified signatures without access to a game installation", { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "devkit-stdio-"));
   const log = join(dir, "test.log");
   await writeFile(log, "");
@@ -56,4 +56,26 @@ test("MCP stdio returns verified signatures without access to a game installatio
   const data = JSON.parse(result.content[0].text);
   assert.equal(data.results.length, 1);
   assert.match(data.results[0].signature, /MenuOption<boolean\[\]>$/);
+  send("tools/call", { name: tool.name, arguments: { query: "Enum.MatchGroup.WestUS", scope: "api" } }, 4);
+  assert.equal(JSON.parse((await response(4)).content[0].text).results[0].kind, "enumMember");
+
+  const config = JSON.stringify({ extends: "./base.json", files: ["sample.ts"] });
+  await writeFile(join(dir, "tsconfig.json"), config);
+  await writeFile(join(dir, "base.json"), JSON.stringify({
+    compilerOptions: { strict: false, noCheck: true, noImplicitAny: false, strictNullChecks: false,
+      incremental: true, target: "ES2022", lib: ["ES2022"], types: [] }
+  }));
+  const args = { name: "check_melonity_types", arguments: { projectPath: dir, strict: true } };
+  await writeFile(join(dir, "sample.ts"), "function echo(x) { return x }\nconst label: string = null;");
+  send("tools/call", args, 5);
+  const failure = JSON.parse((await response(5)).content[0].text);
+  assert.equal(failure.status, "failed");
+  assert.deepEqual(failure.diagnostics.map((d: { code: string }) => d.code), ["TS7006", "TS2322"]);
+  assert.equal(failure.diagnostics[0].file, "sample.ts");
+  assert.equal(failure.diagnostics[1].line, 2);
+  await writeFile(join(dir, "sample.ts"), "function echo(x: string) { return x }");
+  send("tools/call", args, 6);
+  assert.equal(JSON.parse((await response(6)).content[0].text).status, "passed");
+  assert.equal(await readFile(join(dir, "tsconfig.json"), "utf8"), config);
+  assert.deepEqual((await readdir(dir)).sort(), ["base.json", "sample.ts", "test.log", "tsconfig.json"]);
 });

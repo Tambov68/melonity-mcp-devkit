@@ -4,6 +4,10 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B 
   ? true : false;
 type Expect<T extends true> = T;
 
+RegisterScript({}, "DevKit type fixture");
+// @ts-expect-error The global function requires the script name.
+RegisterScript({});
+
 const path = ["DevKit", "Types"];
 const toggle = Menu.AddToggle(path, "Enabled", true);
 const slider = Menu.AddSlider(path, "Size", 1, 10, 4, 1);

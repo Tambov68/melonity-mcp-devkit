@@ -1,0 +1,4 @@
+interface:
+  display_name: "Melonity API"
+  short_description: "Look up Melonity declarations and check project types"
+  default_prompt: "Use $melonity-api to check the TypeScript signatures in this project against the pinned API catalog."

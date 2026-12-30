@@ -2,9 +2,9 @@
 
 # 🎮 Melonity MCP Development Kit
 
-**DevKit 2.0 · TypeScript reference and MCP tools for Melonity**
+**DevKit 2.1 · TypeScript reference and MCP tools for Melonity**
 
-[![Version](https://img.shields.io/badge/MCP-3.1.0-blue.svg)](https://github.com/Tambov68/melonity-mcp-devkit/blob/main/MCP/server/package.json)
+[![Version](https://img.shields.io/badge/MCP-3.2.0-blue.svg)](https://github.com/Tambov68/melonity-mcp-devkit/blob/main/MCP/server/package.json)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-blue.svg)](https://www.microsoft.com/windows)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
@@ -23,7 +23,7 @@ The kit combines a local MCP server, a searchable API reference and a test contr
 
 ### Offline API search
 
-After building the server, call `search_melonity_api_catalog` with `{"query":"EntitySystem.GetLocalHero"}`. The top result shows `GetLocalHero(): Hero | null` and links to the exact declaration on GitHub. The catalog contains 626 public signatures from 18 selected API types and namespaces. It works without a running game or a network connection.
+After building the server, call `search_melonity_api_catalog` with `{"query":"EntitySystem.GetLocalHero"}`. The top result shows `GetLocalHero(): Hero | null` and links to the exact declaration on GitHub. The 2.1 snapshot covers all 69 official declaration files. Its 26,890 entries include 5,581 API symbols and 21,309 protobuf symbols. Use `scope` to narrow the results to `api` or `protobuf`. The [manifest](MCP/server/catalog/manifest.json) records the current revision and per-file counts. It works without a running game or a network connection.
 
 For the server alone, use Node.js 20+ and npm from the repository root.
 
@@ -44,6 +44,14 @@ See the [server guide](MCP/server/README.md) for MCP client configuration. The o
 - 🚀 Experienced Developers — advanced examples, full API reference
 
 ---
+
+## Codex and type checks
+
+Open the repository in Codex to use [AGENTS.md](AGENTS.md) and the [melonity-api skill](.agents/skills/melonity-api/SKILL.md). After [registering the MCP server](MCP/server/README.md#подключение-к-codex), try `$melonity-api Check the type of ScriptDescription.OnUpdate and show its source.`
+
+For diagnostics, call `check_melonity_types` with an absolute `projectPath` and `strict: true`. DevKit checks the project with its pinned TypeScript compiler without editing tsconfig or writing build output. Omit the flag to use the project's installed compiler and configuration.
+
+[Checks](.github/workflows/devkit.yml) run on pull requests and pushes to main. The [weekly sync](.github/workflows/sync-catalog.yml) compares the public declaration tree and proposes verified changes for review. It does not merge them automatically.
 
 ## ✨ Features
 
