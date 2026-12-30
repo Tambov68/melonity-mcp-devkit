@@ -5,7 +5,7 @@ import { commit, manifest, repository } from "./api-catalog.generated.js";
 import { containers, signature, snapshot, suggest } from "./knowledge.js";
 
 const options: ts.CompilerOptions = {
-  strict: true, noEmit: true, skipLibCheck: true, allowJs: true, checkJs: true, types: [],
+  noUnusedLocals: true, noUnusedParameters: true, strict: true, noEmit: true, skipLibCheck: true, allowJs: true, checkJs: true, types: [],
   target: ts.ScriptTarget.ES2022, lib: ["lib.es2022.d.ts"], module: ts.ModuleKind.CommonJS,
   moduleResolution: ts.ModuleResolutionKind.Node10, jsx: ts.JsxEmit.Preserve
 };
@@ -15,7 +15,15 @@ const project = "/project/";
 const cache = new Map<string, ts.SourceFile>();
 const builtin = new Map<string, string>();
 
-function virtualProgram(files: Map<string, string>) {
+type Session = { root: string; builder: ts.SemanticDiagnosticsBuilderProgram };
+let last: Session | undefined;
+let serial = 0;
+let expire: NodeJS.Timeout | undefined;
+
+export function session(files: Map<string, string>, root?: string, override?: { path: string; declarations: string }) {
+  if (!files.size) throw new Error("No script files found");
+  const previous = root && last?.root === root && !override ? last.builder : undefined;
+  let reused = 0;
   // Only preload the trusted TypeScript libraries. Resolution never falls back to disk.
   if (!builtin.size) {
     const lib = dirname(ts.getDefaultLibFilePath(options));
@@ -29,15 +37,26 @@ function virtualProgram(files: Map<string, string>) {
     if (!file || file.split("/").includes("..") || posix.normalize(file) !== file || file.startsWith("/") || file.includes("\\")) throw new Error("Invalid input path");
     sources.set(project + file, text);
   }
+  if (override) {
+    if (!manifest.files.some(f => f.path === override.path)) throw new Error("Unknown catalog path");
+    sources.set("/" + override.path, override.declarations);
+  }
   const host: ts.CompilerHost = {
     fileExists: file => sources.has(file),
     readFile: file => sources.get(file),
     getSourceFile(file, target) {
       const text = sources.get(file);
       if (text === undefined) return;
-      if (cache.has(file)) return cache.get(file);
+      const fixed = builtin.has(file) && file !== "/" + override?.path;
+      if (fixed && cache.has(file)) return cache.get(file);
+      const old = previous?.getSourceFile(file);
+      if (old && old.text === text) {
+        if (file.startsWith(project)) reused++;
+        return old;
+      }
       const source = ts.createSourceFile(file, text, target, true);
-      if (builtin.has(file)) cache.set(file, source);
+      Object.assign(source, { version: String(++serial) });
+      if (fixed) cache.set(file, source);
       return source;
     },
     getDefaultLibFileName: () => "/lib/lib.es2022.d.ts",
@@ -47,15 +66,39 @@ function virtualProgram(files: Map<string, string>) {
     getNewLine: () => "\n",
     writeFile: () => { throw new Error("Static analysis cannot emit files"); }
   };
-  return ts.createProgram([...sources.keys()].filter(f => !f.startsWith("/lib/")), options, host);
+  const builder = ts.createSemanticDiagnosticsBuilderProgram(
+    [...sources.keys()].filter(f => !f.startsWith("/lib/")), options, host, previous);
+  // Drain affected files before reading per-file results, including unchanged importers.
+  if (root && !override) {
+    while (builder.getSemanticDiagnosticsOfNextAffectedFile()) { /* cached by the builder */ }
+    last = { root, builder };
+    clearTimeout(expire);
+    expire = setTimeout(() => { last = undefined; }, 120_000).unref();
+  }
+  const program = builder.getProgram();
+  const scripts = [...files.keys()].map(path => {
+    const file = program.getSourceFile(project + path);
+    if (!file) throw new Error("Cannot load script " + path);
+    return file;
+  });
+  return { builder, program, scripts, checker: program.getTypeChecker(), reused };
 }
 
-function location(file: ts.SourceFile, start: number) {
+export type AnalysisSession = ReturnType<typeof session>;
+export function unused(d: ts.Diagnostic) {
+  return [6133, 6138, 6192, 6196, 6198, 6199].includes(d.code);
+}
+
+export function diagnostics(context: AnalysisSession, file: ts.SourceFile) {
+  return [...context.builder.getSyntacticDiagnostics(file), ...context.builder.getSemanticDiagnostics(file)];
+}
+
+export function location(file: ts.SourceFile, start: number) {
   const pos = file.getLineAndCharacterOfPosition(start);
   return { path: file.fileName.slice(project.length), line: pos.line + 1, column: pos.character + 1 };
 }
 
-function qualifiedName(declaration: ts.Declaration) {
+export function qualifiedName(declaration: ts.Declaration) {
   const parts: string[] = [];
   for (let node: ts.Node = declaration; !ts.isSourceFile(node); node = node.parent) {
     const name = ts.getNameOfDeclaration(node as ts.Declaration);
@@ -64,10 +107,9 @@ function qualifiedName(declaration: ts.Declaration) {
   return parts.join(".");
 }
 
-export function analyze(files: Map<string, string>) {
-  if (!files.size) throw new Error("No script files found");
-  const program = virtualProgram(files);
-  const checker = program.getTypeChecker();
+export function analyze(files: Map<string, string>, offset = 0, limit = 100, root?: string) {
+  const context = session(files, root);
+  const { checker, scripts, reused } = context;
   type Position = ReturnType<typeof location>;
   const issues = [];
   let issueCount = 0;
@@ -76,13 +118,11 @@ export function analyze(files: Map<string, string>) {
     declarations: ReturnType<typeof signature>["overloads"];
   })[] = [];
   const reviews: (Position & { reason: string; detail?: unknown })[] = [];
-  let callsChecked = 0, reviewCount = 0, unresolvedCalls = 0;
-  for (const path of files.keys()) {
-    const file = program.getSourceFile(project + path);
-    if (!file) throw new Error("Cannot load script " + path);
-    const diagnostics = [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)];
-    issueCount += diagnostics.length;
-    for (const d of diagnostics.slice(0, 200 - issues.length)) {
+  let callsChecked = 0, reviewCount = 0, unresolvedCalls = 0, observationCount = 0;
+  const show = (i: number) => i >= offset && i < offset + limit;
+  for (const file of scripts) {
+    for (const d of diagnostics(context, file)) {
+      if (unused(d) || !show(issueCount++)) continue;
       const start = d.start ?? 0;
       const pos = location(file, start);
       issues.push({ ...pos, code: "TS" + d.code, status: "Conflict",
@@ -90,8 +130,7 @@ export function analyze(files: Map<string, string>) {
         message: ts.flattenDiagnosticMessageText(d.messageText, "\n").slice(0, 1000) });
     }
     const review = (node: ts.Node, reason: string, detail?: unknown) => {
-      reviewCount++;
-      if (reviews.length < 100) reviews.push({ ...location(file, node.getStart()), reason, detail });
+      if (show(reviewCount++)) reviews.push({ ...location(file, node.getStart()), reason, detail });
     };
     const visit = (node: ts.Node) => {
       if (node.kind === ts.SyntaxKind.AnyKeyword) review(node, "explicit-any");
@@ -105,7 +144,7 @@ export function analyze(files: Map<string, string>) {
           const symbol = qualifiedName(decl);
           callsChecked++;
           if (ts.getJSDocDeprecatedTag(decl)) review(node, "Deprecated", signature(symbol));
-          if (observations.length < 100) observations.push({
+          if (show(observationCount++)) observations.push({
             ...location(file, node.getStart()), symbol, status: "Observed",
             inferred: { arguments: node.arguments?.slice(0, 20).map(a => checker.typeToString(checker.getTypeAtLocation(a)).slice(0, 160)) ?? [],
               returns: checker.typeToString(checker.getTypeAtLocation(node)).slice(0, 160) },
@@ -119,7 +158,7 @@ export function analyze(files: Map<string, string>) {
             const parent = receiver?.declarations?.find(d => d.getSourceFile().fileName.startsWith(api));
             if (parent) {
               callsChecked++;
-              if (reviews.length < 100) review(access, "unknown-member",
+              if (show(reviewCount)) review(access, "unknown-member",
                 suggest(qualifiedName(parent) + "." + access.name.text.slice(0, 120)));
               else reviewCount++;
             }
@@ -132,8 +171,10 @@ export function analyze(files: Map<string, string>) {
   }
   return { source: "https://github.com/" + repository, branch: "pinned", commit, sourceFilesScanned: files.size,
     declarationsRead: manifest.files.length, recognizedContainers: containers, callsChecked, unresolvedCalls,
-    status: issues.length ? "failed" : "passed", issueCount, issues,
-    issuesTruncated: issueCount > 200, reviewCount, reviews, observations,
+    status: issueCount ? "failed" : "passed", issueCount, issues,
+    issuesTruncated: issueCount > issues.length, reviewCount, reviews, observationCount, observations,
+    offset, limit, nextOffset: offset + limit < Math.max(issueCount, reviewCount, observationCount) ? offset + limit : null,
+    reusedSourceFiles: reused,
     limitations: ["Pinned declarations, strict ES2022, no project tsconfig, dependencies or local .d.ts files.",
-      "Observed calls can have type errors. Dynamic targets may be unresolved. First 100 observations and reviews, up to 20 argument types per call."] };
+      "Observed calls can have type errors. Dynamic targets may be unresolved. Page offsets apply to each list. Up to 20 argument types per call."] };
 }

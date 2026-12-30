@@ -1,3 +1,4 @@
+import { classify, inheritedMember } from "./compatibility.js";
 import ts from "typescript";
 import { extract } from "../scripts/symbols.mjs";
 import { commit, loadDefinitions, loadEntries, manifest, repository, type Entry } from "./api-catalog.generated.js";
@@ -125,7 +126,7 @@ export function generateDefinitions(path: string, offset = 0, length = 24000) {
     total: text.length, url: "https://github.com/" + repository + "/blob/" + commit + "/" + path };
 }
 
-export function compareVersions(path: string, declarations: string, offset = 0) {
+export function versionChanges(path: string, declarations: string) {
   const scope = manifest.files[fileIndex(path)].scope;
   const baseline = (scope === "api" ? entries : loadEntries(scope)).filter(e => e.path === path);
   const candidate = extract(path, declarations).entries.map(([, line, owner, name, kind, signature, deprecated]) =>
@@ -141,13 +142,24 @@ export function compareVersions(path: string, declarations: string, offset = 0) 
     return groups;
   }
   const before = group(baseline), after = group(candidate);
+  const symbols = new Set([...before.keys(), ...after.keys()]);
+  if (scope === "api") {
+    for (const [key, values] of group(entries.filter(e => e.path !== path))) {
+      if (!after.has(key) && !before.has(key)) after.set(key, values);
+    }
+  }
   const changes = [];
-  for (const symbol of new Set([...before.keys(), ...after.keys()])) {
+  for (const symbol of symbols) {
     const from = before.get(symbol) ?? [], to = after.get(symbol) ?? [];
     if (JSON.stringify(from) === JSON.stringify(to)) continue;
     changes.push({ symbol, change: !from.length ? "added" : !to.length ? "removed" : "changed",
-      status: from.length ? "Conflict" : "Observed", from, to });
+      ...classify(from, to, !to.length ? inheritedMember(symbol, after) : undefined), from, to });
   }
+  return changes;
+}
+
+export function compareVersions(path: string, declarations: string, offset = 0) {
+  const changes = versionChanges(path, declarations);
   return { commit, path, total: changes.length, offset, nextOffset: offset + 50 < changes.length ? offset + 50 : null,
     changes: changes.slice(offset, offset + 50) };
 }

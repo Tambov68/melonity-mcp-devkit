@@ -41,6 +41,8 @@ export type RuntimeLog = {
  * the published token, so the bridge must stay disabled.
  */
 const COMPROMISED_TOKEN_SHA256 = new Set<string>([
+  // Previously embedded in the Windows launchers. Never accept published defaults.
+  "d2d80d96da27ce08eaaf144f1439ac68588fa12815e22bd6a235d535b87fc217",
   "9715d179dd14328ccb97df5dd005e0648e12bb58e8044bba9efe2e523d6e09a6"
 ]);
 

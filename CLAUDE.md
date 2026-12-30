@@ -1,5 +1,7 @@
 # Melonity Development Kit - AI Instructions
 
+> Historical client-specific notes. For GPT and Codex use [AGENTS.md](AGENTS.md) and [the current setup](README.md). Check API names against the pinned catalog before use.
+
 **Comprehensive guide for AI assistants working with Melonity (Dota 2) scripting**
 
 ## Table of Contents

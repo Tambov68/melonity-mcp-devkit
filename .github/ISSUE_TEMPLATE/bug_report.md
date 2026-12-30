@@ -32,8 +32,8 @@ If applicable, add screenshots.
 
 - OS: [e.g., Windows 11]
 - Node.js version: [e.g., 20.10.0]
-- Melonity version: [e.g., 2.0.1]
-- MCP DevKit version: [e.g., 1.0.0]
+- Melonity version (if applicable): [e.g., 2.0.1]
+- MCP DevKit version: [e.g., 2.7]
 
 ## 📝 Additional Context
 
