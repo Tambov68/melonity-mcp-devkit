@@ -75,6 +75,29 @@ Runtime Bridge повторяет архитектурный принцип qMCP
 
 ## Инструменты
 
+<a id="api-catalog"></a>
+
+### Встроенный справочник
+
+`search_melonity_api_catalog` ищет по сигнатурам из выбранных публичных объявлений. Пример запроса — `{"query":"MenuOption.OnChange","maxResults":3}`. Этот инструмент работает локально. [Имена, типы и ограничения поиска](../../docs/API/verified.md) описаны в руководстве.
+
+Для проверки из каталога `MCP/server` используйте команды
+
+```powershell
+npm ci
+npm run check:types
+npm run build
+npm test
+```
+
+Для сверки с источником понадобится локальная копия [официального шаблона](https://github.com/melonity-public/template-custom-scripts) с коммитом, указанным в генераторе.
+
+```powershell
+npm run catalog -- C:/path/to/template-custom-scripts --check
+```
+
+Генератор использует Git и TypeScript из зависимостей разработки. Он читает файлы объявлений из заданного коммита, без незакоммиченных изменений. Обычная сборка работает с готовым индексом. Для смены версии обновите SHA в `scripts/generate-api-catalog.mjs`, выполните ту же команду без `--check`, сверьте изменения сигнатур и ссылок в документации, затем повторите проверки.
+
 ### Документация и официальный шаблон
 
 - `search_melonity_docs` — поиск по официальным страницам `docs.melonity.gg/en/`.

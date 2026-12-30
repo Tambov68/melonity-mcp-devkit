@@ -75,7 +75,7 @@ export class EmbeddedBridgeAdapter implements IBridgeAdapter {
     ];
 
     this.logs.push(`[embedded-bridge-adapter] Started with ${this.registeredTools.length} tools`);
-    console.log('[embedded-bridge-adapter] Started with', this.registeredTools.length, 'tools');
+    console.error('[embedded-bridge-adapter] Started with', this.registeredTools.length, 'tools');
 
     // Notify about registered tools
     if (this.onToolsChanged) {

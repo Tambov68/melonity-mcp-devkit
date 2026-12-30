@@ -127,17 +127,22 @@ function collectBlocks(source: string, pattern: RegExp): Map<string, Set<string>
     if (open < 0 || close < 0) continue;
 
     const body = source.slice(open + 1, close);
-    const members = new Set<string>();
-    for (const fn of body.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const members = result.get(name) ?? new Set<string>();
+    for (const fn of body.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^<>\r\n]+>\s*)?\(/g)) {
       members.add(fn[1]);
     }
-    for (const method of body.matchAll(/^\s*(?:public\s+|static\s+|readonly\s+|abstract\s+)*(?:get\s+|set\s+)?([A-Za-z_$][\w$]*)\s*\([^;\n]*\)\s*:/gm)) {
+    for (const method of body.matchAll(/^\s*(?:public\s+|static\s+|readonly\s+|abstract\s+)*(?:get\s+|set\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^<>\r\n]+>\s*)?\([^;\n]*\)\s*:/gm)) {
       members.add(method[1]);
     }
     result.set(name, members);
     pattern.lastIndex = close + 1;
   }
   return result;
+}
+
+// The validator is line-based. More complex call expressions require check_melonity_types.
+export function apiCallsOnLine(line: string) {
+  return line.matchAll(/\b([A-Z][A-Za-z0-9_$]*)\.([A-Za-z_$][\w$]*)\s*(?:<[^<>\r\n]+>\s*)?\(/g);
 }
 
 export function extractApiMembers(source: string): Map<string, Set<string>> {

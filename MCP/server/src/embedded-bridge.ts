@@ -60,7 +60,7 @@ export class EmbeddedBridge {
         console.error('[embedded-bridge] Log tail error:', error);
       });
 
-      console.log('[embedded-bridge] Started monitoring melonity.log');
+      console.error('[embedded-bridge] Started monitoring melonity.log');
     } catch (error) {
       console.error('[embedded-bridge] Failed to start log monitoring:', error);
     }
@@ -73,7 +73,7 @@ export class EmbeddedBridge {
     if (this.logTail) {
       this.logTail.unwatch();
       this.logTail = null;
-      console.log('[embedded-bridge] Stopped monitoring melonity.log');
+      console.error('[embedded-bridge] Stopped monitoring melonity.log');
     }
   }
 
@@ -132,7 +132,7 @@ export class EmbeddedBridge {
       // Write back to file
       fs.writeFileSync(this.bridgeScriptPath, scriptContent, 'utf8');
 
-      console.log(`[embedded-bridge] Embedded ${commands.length} command(s), waiting for auto-reload...`);
+      console.error(`[embedded-bridge] Embedded ${commands.length} command(s), waiting for auto-reload...`);
     } catch (error) {
       throw new Error(`Failed to embed commands: ${error}`);
     }

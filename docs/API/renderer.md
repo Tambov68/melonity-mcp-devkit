@@ -2,6 +2,10 @@
 
 Глобальный объект для рисования на экране.
 
+## Проверка версии
+
+В [официальном срезе](https://github.com/melonity-public/template-custom-scripts/blob/b8a7fa99feb34d9ce219c888e9047fb08a5306d4/declarations/renderer.d.ts#L381) метод `Renderer.DrawText` принимает `font, x, y, text`. У `Renderer.SetDrawColor` две перегрузки. Примеры ниже с другими аргументами относятся к иным версиям или обёрткам. Для проверки имени и типов используйте [локальный справочник](./verified.md).
+
 ## Overview
 
 `Renderer` предоставляет функции для отрисовки текста, линий, прямоугольников, кругов и других фигур.
