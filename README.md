@@ -1,16 +1,13 @@
 <div align="center">
-
-# Melonity DevKit для GPT и Codex
-
-**DevKit 2.7 · Локальный анализ TypeScript и справочник публичного API**
-
-![MCP server](https://img.shields.io/badge/MCP_server-3.4.0-176c55)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178c6)
-![Node](https://img.shields.io/badge/Node.js-20%2B-43853d)
-[![License](https://img.shields.io/badge/license-MIT-666)](LICENSE)
-
-[Установка](#установка) · [ChatGPT](GPT/README.md) · [Codex](#codex) · [Инструменты](docs/analysis.md) · [Пример](docs/examples/verified.ts)
-
+  <img src="https://raw.githubusercontent.com/Tambov68/Tambov68/main/meepo-king.png" width="100%" alt="Meepo · kingpornhub">
+  <h1>Melonity DevKit для GPT и Codex</h1>
+  <p>Локальный анализ TypeScript и справочник публичного API Melonity.</p>
+  <p>
+    <img alt="DevKit 2.7" src="https://img.shields.io/badge/DevKit-2.7-52D7FF?style=flat-square&amp;labelColor=111B2B">
+    <img alt="MCP 3.4.0" src="https://img.shields.io/badge/MCP-3.4.0-FF9D20?style=flat-square&amp;labelColor=111B2B">
+    <img alt="TypeScript 5.9.3" src="https://img.shields.io/badge/TypeScript-5.9.3-F68AAB?style=flat-square&amp;labelColor=111B2B">
+  </p>
+  <p><a href="https://github.com/Tambov68">kingpornhub</a> &nbsp;·&nbsp; <a href="#установка">Установка</a> &nbsp;·&nbsp; <a href="GPT/README.md">ChatGPT</a> &nbsp;·&nbsp; <a href="#codex">Codex</a> &nbsp;·&nbsp; <a href="docs/analysis.md">Инструменты</a></p>
 </div>
 
 DevKit помогает проверить сигнатуру, найти объявление унаследованного метода и понять, что сломается при обновлении API. Для статической проверки игра не нужна.
