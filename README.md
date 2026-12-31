@@ -1,20 +1,13 @@
 <div align="center">
-
-# 🎮 Melonity MCP Development Kit
-
-**DevKit 2.4 · TypeScript reference and MCP tools for Melonity**
-
-[![Version](https://img.shields.io/badge/MCP-3.3.0-blue.svg)](https://github.com/Tambov68/melonity-mcp-devkit/blob/main/MCP/server/package.json)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows-blue.svg)](https://www.microsoft.com/windows)
-[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](https://nodejs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)](https://www.typescriptlang.org/)
-[![Dota 2](https://img.shields.io/badge/Dota%202-Melonity-red.svg)](https://melonity.dev)
-
-[Features](#-features) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [Examples](#-examples) • [Contributing](#-contributing)
-
----
-
+  <img src="https://raw.githubusercontent.com/Tambov68/Tambov68/main/meepo-king.png" width="100%" alt="Meepo · kingpornhub">
+  <h1>Melonity MCP DevKit</h1>
+  <p>TypeScript reference, offline diagnostics and MCP tools for Melonity.</p>
+  <p>
+    <img alt="Dota 2 Melonity" src="https://img.shields.io/badge/Dota%202-Melonity-52D7FF?style=flat-square&amp;labelColor=111B2B">
+    <img alt="TypeScript 5.9" src="https://img.shields.io/badge/TypeScript-5.9-FF9D20?style=flat-square&amp;labelColor=111B2B">
+    <img alt="Node.js 20+" src="https://img.shields.io/badge/Node.js-20%2B-F68AAB?style=flat-square&amp;labelColor=111B2B">
+  </p>
+  <p><a href="https://github.com/Tambov68">kingpornhub</a> &nbsp;·&nbsp; <a href="docs/API/verified.md">API</a> &nbsp;·&nbsp; <a href="MCP/server/README.md">MCP</a> &nbsp;·&nbsp; <a href="LICENSE">License</a></p>
 </div>
 
 ## 📖 Overview
