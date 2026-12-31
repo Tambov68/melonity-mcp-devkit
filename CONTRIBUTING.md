@@ -29,7 +29,11 @@ Found a bug or have a feature request?
 3. Install dependencies:
    ```bash
    cd MCP/server
-   npm install
+   npm ci --ignore-scripts
+   npm run check:types
+   npm run build
+   npm test
+   npm run gpt
    ```
 
 4. Create a new branch:

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,7 +12,7 @@ test("MCP stdio returns verified signatures without access to a game installatio
   const dir = await mkdtemp(join(tmpdir(), "devkit-stdio-"));
   const log = join(dir, "test.log");
   await writeFile(log, "");
-  const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../src/index.ts", import.meta.url))], {
+  const child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../src/index.ts", import.meta.url)), "--no-bridge"], {
     env: { ...process.env, MELONITY_LOG_PATH: log, MELONITY_BRIDGE_SCRIPT_PATH: join(dir, "unused.js") }
   });
   const lines = createInterface({ input: child.stdout });
@@ -47,7 +47,9 @@ test("MCP stdio returns verified signatures without access to a game installatio
   assert.equal((await response(1)).serverInfo.version, manifest.version);
   send("notifications/initialized", {});
   send("tools/list", {}, 2);
-  const tool = (await response(2)).tools.find((item: { name: string }) => item.name === "search_melonity_api_catalog");
+  const listed = (await response(2)).tools;
+  assert.ok(!listed.some((t: { name: string }) => ["reload_scripts", "consume_logs", "bridge_status"].includes(t.name)));
+  const tool = listed.find((item: { name: string }) => item.name === "search_melonity_api_catalog");
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, false);
   send("tools/call", { name: tool.name, arguments: { query: "Menu.AddMultiSelect", maxResults: 1 } }, 3);
@@ -99,6 +101,35 @@ test("MCP stdio returns verified signatures without access to a game installatio
     assert.equal(report.status, "passed");
     assert.equal(report.callsChecked, 2);
   }
+  const projectPath = dir;
+  const symbol = "Entity.GetHealth";
+  assert.equal((await call("generate_test_cases", { symbol })).verified, true);
+  assert.equal((await call("explain_api_usage", { symbol })).ranges[0].min, 0);
+  assert.equal((await call("get_api_usage_stats", { projectPath, symbol })).results[0].calls, 1);
+  assert.equal((await call("get_project_health", { projectPath })).errors, 0);
+  assert.equal((await call("get_call_graph", { projectPath, limit: 1 })).nextOffset, 1);
+  for (const name of ["analyze_project", "find_dead_code", "analyze_performance", "find_event_leaks"]) {
+    assert.equal((await call(name, { projectPath })).total, 0);
+  }
+  const input = { path, declarations: page.source.replace("function AddToggle(", "function RenamedToggle(") };
+  assert.equal((await call("detect_breaking_changes", input)).results[0].symbol, "Menu.AddToggle");
+  await writeFile(join(dir, "sample.ts"), 'Menu.AddToggle([], "A", true);');
+  assert.equal((await call("generate_migration_plan", { projectPath, ...input })).newDiagnostics, 1);
+  const original = 'Menu.AddToggl([], "A", true);';
+  await writeFile(join(dir, "sample.ts"), original);
+  assert.equal((await call("preview_code_fix", { projectPath })).results[0].after, "AddToggle");
+  assert.equal(await readFile(join(dir, "sample.ts"), "utf8"), original);
+  const last = await call("analyze_script", { source: "Menu.AddToggle();".repeat(250), offset: 200 });
+  assert.equal(last.issues.length, 50);
+  assert.equal(last.observations.length, 50);
   assert.equal(await readFile(join(dir, "tsconfig.json"), "utf8"), config);
   assert.deepEqual((await readdir(dir)).sort(), ["base.json", "sample.ts", "test.log", "tsconfig.json"]);
+  await mkdir(join(dir, ".devkit"));
+  await writeFile(join(dir, ".devkit", "usage.json"), JSON.stringify({
+    format: 1, modules: 1, calls: 1, resolved: 1, modulesWithEvidence: 1,
+    data: [{ symbol, calls: 1, modules: 1, arity: { 0: 1 }, next: [], inferredArguments: [] }]
+  }));
+  const stats = await call("get_api_usage_stats", { projectPath, localReport: true });
+  assert.equal(stats.results[0].declaredAs, symbol);
+  assert.equal(stats.compared, 1);
 });

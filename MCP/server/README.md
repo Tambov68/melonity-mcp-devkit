@@ -15,7 +15,7 @@
 Открой терминал в этой папке:
 
 ```powershell
-npm install
+npm ci --ignore-scripts
 npm run build
 ```
 
@@ -28,23 +28,25 @@ npm test
 Запустить сервер вручную:
 
 ```powershell
-npm start
+npm start -- --no-bridge
 ```
 
 При ручном запуске процесс будет ждать MCP-сообщения через STDIO. Это нормально; обычный текстовый вывод в stdout не используется.
 
 ## Подключение к Codex
 
+Для работы с ChatGPT без MCP используйте [текстовые справочники](../../GPT/README.md). После сборки выполните `npm run gpt`. Инструменты анализа проектов и сравнения версий описаны в [руководстве DevKit 2.7](../../docs/analysis.md).
+
 Из этой папки можно зарегистрировать сервер командой:
 
 ```powershell
-codex mcp add melonity -- node "$((Resolve-Path .).Path)\dist\index.js"
+codex mcp add melonity -- node "$((Resolve-Path .).Path)\dist\index.js" --no-bridge
 ```
 
 Если команда с PowerShell-подстановкой неудобна, используй абсолютный путь:
 
 ```powershell
-codex mcp add melonity -- node "C:\path\to\melonity-script-developer\MCP\server\dist\index.js"
+codex mcp add melonity -- node "C:\path\to\melonity-mcp-devkit\MCP\server\dist\index.js" --no-bridge
 ```
 
 Альтернатива — добавить в `%USERPROFILE%\.codex\config.toml`:
@@ -52,7 +54,7 @@ codex mcp add melonity -- node "C:\path\to\melonity-script-developer\MCP\server\
 ```toml
 [mcp_servers.melonity]
 command = "node"
-args = ["C:\\path\\to\\melonity-script-developer\\MCP\\server\\dist\\index.js"]
+args = ["C:\\path\\to\\melonity-mcp-devkit\\MCP\\server\\dist\\index.js", "--no-bridge"]
 startup_timeout_sec = 20
 tool_timeout_sec = 60
 ```
@@ -61,17 +63,11 @@ tool_timeout_sec = 60
 
 ## Runtime Bridge (опционально)
 
-Runtime Bridge повторяет архитектурный принцип qMCP: клиент Melonity публикует manifest инструментов, MCP-сервер динамически добавляет их в список MCP tools, вызовы попадают в очередь, выполняются в `OnUpdate`, а результат возвращается в MCP.
+Вариант запуска с `--no-bridge` отключает регистрацию игровых инструментов и чтение логов. Оба Windows-скрипта запуска используют этот режим. Они больше не задают токены. Если старый токен из скрипта использовался где-либо ещё, замените его в той установке.
 
-1. Сгенерируй токен для этой установки: `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
-2. Установи его как `MELONITY_BRIDGE_TOKEN` в окружении MCP-сервера или сохрани в локальном `MCP/server/bridge-token.txt`. Переменная окружения имеет приоритет.
-3. Скопируй `MCP/runtime/melonity-bridge.ts` в `src/` официального Melonity template, собери и загрузи локальный скрипт. В самом файле токена нет: укажи его в меню скрипта, опция `Melonity MCP > Runtime Bridge > Bridge token`. Значение сохраняется в локальной конфигурации клиента.
-4. В Codex config добавь `env = { MELONITY_BRIDGE_TOKEN = "..." }` в секцию `[mcp_servers.melonity]`.
-5. Перезапусти MCP и проверь `bridge_status`.
+При прямом запуске `node dist/index.js` без флага точка входа [index.ts](src/index.ts) создаёт [EmbeddedBridgeAdapter](src/embedded-bridge-adapter.ts). Этот режим может читать лог и изменять файл мостового скрипта при отправке команд. Подключайте его только для специально настроенной локальной установки.
 
-Сервер слушает только `127.0.0.1:14000` (изменяется `MELONITY_BRIDGE_PORT`), требует Bearer token, отклоняет browser Origin и тела запросов больше 1 MB. Токен сравнивается по SHA-256-отпечатку через `timingSafeEqual`. Сервер не запускает bridge, если токен отсутствует, короче 32 символов, содержит пробелы или совпадает с выведенным общим токеном 3.0.0. Не выставляй порт наружу. Встроенные runtime-инструменты чтения игрового состояния read-only; `reload_scripts` перезагружает локальные скрипты. В этой версии нет встроенных инструментов отправки игровых приказов.
-
-Проверить клиентский bridge sample на test-only объявлениях официального API можно командой `npx tsc --noEmit -p ../runtime/tsconfig.test.json`. Эти объявления не заменяют `declarations/` установленного Melonity template.
+[HTTP-мост](src/runtime-bridge.ts) и [клиентский пример](../runtime/melonity-bridge.ts) проверяются отдельно. Штатный запуск stdio не поднимает этот HTTP-сервер. Проверка токена HTTP-моста не распространяется на файловый адаптер.
 
 ## Инструменты
 
@@ -136,29 +132,20 @@ npm run catalog -- C:/path/to/template-custom-scripts --check
 - `search_melonity_project` — поиск по исходникам проекта.
 - `read_melonity_project_file` — чтение файла внутри указанной папки проекта.
 - `check_melonity_types` использует компилятор проекта или строгий режим DevKit без выпуска JavaScript.
-- `validate_melonity_api_usage` — совместимое имя для `check_api_compatibility`. [Примеры всех девяти инструментов анализа](../../docs/API/verified.md#анализ-скриптов-в-devkit-24).
+- `validate_melonity_api_usage` — совместимое имя для `check_api_compatibility`. [Инструменты анализа версии 2.4](../../docs/API/verified.md#анализ-скриптов-в-devkit-24).
 - `diagnose_melonity_error` — классификация ошибок компиляции и runtime-логов.
 
 ## Переменные окружения
 
-- `MELONITY_BRIDGE_TOKEN` — общий bearer token для включения Runtime Bridge; минимум 32 символа, обязателен уникальный для каждой установки. Общий токен версии 3.0.0 выведен из обращения и отвергается.
-- `MELONITY_BRIDGE_PORT` — необязательный localhost HTTP порт; по умолчанию `14000`.
+- `GITHUB_TOKEN` — необязательный токен для сетевого чтения публичного шаблона.
+- `MELONITY_TEMPLATE_REF` — ревизия для сетевых запросов, по умолчанию `main`. Для встроенного каталога используется манифест.
+- `MELONITY_LOG_PATH` и `MELONITY_BRIDGE_SCRIPT_PATH` — пути для встроенного файлового адаптера.
 
-- `GITHUB_TOKEN` — необязательный GitHub token для увеличения лимита GitHub API. Достаточно read-only доступа к публичным данным.
-- `MELONITY_TEMPLATE_REF` — необязательная ветка или tag официального репозитория шаблона; по умолчанию `main`.
+## Границы проверки
 
-Не передавай токены в аргументах MCP-инструментов. Bridge token задаётся в меню клиентского bridge-скрипта и в окружении MCP-сервера; не публикуй и не коммить эти значения.
+Для чтения проекта указывайте абсолютный путь к его корню. Сканирование пропускает символические ссылки и скрытые каталоги. Для чтения явно выбранного файла действуют отдельные проверки пути. Не передавайте учётные данные или токены в сообщениях или аргументах MCP.
 
-## Границы безопасности и точности
-
-- Сервер читает только публичные официальные страницы Melonity и публичный официальный шаблон.
-- Для локальных файлов указывай абсолютный путь к корню проекта. Символьные ссылки и скрытые папки пропускаются; traversal за пределы проекта блокируется. Чтение типовых секретных файлов (`.env`, `.npmrc`, ключи и credentials) запрещено.
-- Инструменты анализа проекта и документации объявлены read-only. Runtime tools вызывают только handlers, явно зарегистрированные локальным bridge-скриптом; встроенные tools читают игровое состояние, а `reload_scripts` перезагружает локальные скрипты. Сервер не редактирует файлы и не запускает пользовательские npm scripts, webpack или Dota 2.
-- `check_melonity_types` использует компилятор проекта или строгий режим DevKit без выпуска JavaScript.
-- Runtime Bridge — отдельный канал; его фактическая доступность проверяется в установленном клиенте. Наличие HTTP declarations само по себе не доказывает, что конкретная версия клиента разрешает все localhost-запросы.
-- `validate_melonity_api_usage` — строгая проверка по закреплённым декларациям. Для конфигурации и зависимостей проекта используйте `check_melonity_types`.
-- Официальная ветка `main` может отличаться от API установленной версии клиента. В результатах указывается commit SHA.
-- `umbrella-lua` не используется как источник Melonity API. Он остаётся справочником алгоритмов и исходной логики.
+`analyze_script` и `check_api_compatibility` используют виртуальные файлы и закреплённые типы. Инструмент `check_melonity_types` предназначен для доверенных проектов, поскольку в обычном режиме запускает установленный в проекте компилятор. Для статической диагностики без локального компилятора предусмотрен режим `strict: true`.
 
 ## Сведения о проверках
 

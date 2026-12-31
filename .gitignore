@@ -54,6 +54,10 @@ temp/
 # Windows
 $RECYCLE.BIN/
 
+# Local statistics and reconstruction preview
+.devkit/
+/Melonity-486-TypeScript-examples.html
+
 # Archives
 *.zip
 *.tar.gz

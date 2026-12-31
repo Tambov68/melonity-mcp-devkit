@@ -1,8 +1,8 @@
 {
   "name": "melonity-script-developer-mcp",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "private": true,
-  "description": "Melonity documentation, local project analysis, and authenticated localhost runtime MCP bridge",
+  "description": "Melonity TypeScript analysis, GPT reference export and local MCP tools for Codex",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -11,9 +11,10 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
+    "gpt": "node scripts/export-gpt.mjs",
     "catalog": "node scripts/generate-api-catalog.mjs",
     "check:types": "tsc -p tsconfig.test.json && tsc -p ../runtime/tsconfig.test.json",
-    "test": "tsx --test tests/core.test.ts tests/runtime-bridge.test.ts tests/api-catalog.test.ts tests/api-stdio.test.ts tests/analysis.test.ts"
+    "test": "tsx --test tests/core.test.ts tests/runtime-bridge.test.ts tests/api-catalog.test.ts tests/api-stdio.test.ts tests/analysis.test.ts tests/project.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",

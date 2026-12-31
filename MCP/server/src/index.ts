@@ -1,5 +1,7 @@
-import { analyze } from "./analysis.js";
-import { compareVersions, findExamples, generateDefinitions, hierarchy, signature, similar, suggest } from "./knowledge.js";
+import { migration, page, projectReport } from "./project.js";
+import { aggregate, explain, generateTests, parseUsage, usageReport } from "./usage.js";
+import { analyze, session } from "./analysis.js";
+import { versionChanges, compareVersions, findExamples, generateDefinitions, hierarchy, signature, similar, suggest } from "./knowledge.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
@@ -22,7 +24,7 @@ import {
 } from "./core.js";
 
 const execFileAsync = promisify(execFile);
-const SERVER_VERSION = "3.3.0";
+const SERVER_VERSION = "3.4.0";
 const USER_AGENT = "melonity-script-developer-mcp/" + SERVER_VERSION;
 const DOCS_ORIGIN = "https://docs.melonity.gg";
 const DOCS_FALLBACK = [
@@ -544,6 +546,9 @@ const readOnly = { readOnlyHint: true, openWorldHint: false };
 const symbolInput = z.object({ symbol: z.string().trim().min(1).max(160) });
 const declarationPath = z.string().min(1).max(240);
 const offset = z.number().int().min(0).optional();
+const paging = { offset, limit: z.number().int().min(1).max(200).optional() };
+const projectInput = z.object({ projectPath: z.string().min(1).max(1000), ...paging });
+const comparison = { path: declarationPath, declarations: z.string().max(8000000) };
 
 function offline<T>(fn: () => T) {
   try { return textResponse(fn()); } catch (error) { return errorResponse(error); }
@@ -581,35 +586,94 @@ server.registerTool("generate_type_definitions", {
 
 server.registerTool("compare_api_versions", {
   description: "Compare one complete supplied .d.ts file against its pinned catalog path. Returns 50 grouped symbol changes per page.",
-  annotations: readOnly, inputSchema: z.object({ path: declarationPath, declarations: z.string().max(8000000), offset })
+  annotations: readOnly, inputSchema: z.object({ ...comparison, offset })
 }, async input => offline(() => compareVersions(input.path, input.declarations, input.offset)));
 
 server.registerTool("analyze_script", {
   description: "Strict offline AST analysis of a script against the pinned API. Includes type diagnostics, observed calls and assertions.",
-  annotations: readOnly, inputSchema: z.object({ source: z.string().min(1).max(200000), language: z.enum(["ts", "tsx", "js", "jsx"]).default("ts") })
-}, async ({ source, language }) => offline(() => analyze(new Map([["script." + language, source]]))));
+  annotations: readOnly, inputSchema: z.object({ ...paging, source: z.string().min(1).max(200000), language: z.enum(["ts", "tsx", "js", "jsx"]).default("ts") })
+}, async ({ source, language, offset, limit }) => offline(() => analyze(new Map([["script." + language, source]]), offset, limit)));
 
-for (const name of ["check_api_compatibility", "validate_melonity_api_usage"]) {
-  server.registerTool(name, {
-    description: "Check project scripts against the pinned public API using strict TypeScript AST analysis. Ignores local declarations and tsconfig.",
-    annotations: readOnly, inputSchema: z.object({ projectPath: z.string().min(1).max(1000) })
-  }, async ({ projectPath }) => {
-    try {
-      const root = await projectRoot(projectPath);
-      const paths = await walkProject(root);
-      if (paths.length >= MAX_PROJECT_FILES) throw new Error("Project scan limit reached. Select a smaller source folder.");
-      const files = new Map<string, string>();
-      let bytes = 0;
-      for (const path of paths.filter(p => /\.(?:ts|tsx|js|jsx)$/i.test(p) && !/\.d\.ts$/i.test(p))) {
-        const text = await readProjectFile(root, path, 512000);
-        bytes += Buffer.byteLength(text);
-        if (bytes > 8000000) throw new Error("Project exceeds 8 MB. Select a smaller source folder.");
-        files.set(path, text);
-      }
-      return textResponse({ projectRoot: root, ...analyze(files) });
-    } catch (error) { return errorResponse(error); }
-  });
+async function loadScripts(root: string) {
+  const paths = await walkProject(root);
+  if (paths.length >= MAX_PROJECT_FILES) throw new Error("Project scan limit reached. Select a smaller source folder.");
+  const files = new Map<string, string>();
+  let bytes = 0;
+  for (const path of paths.filter(p => /\.(?:ts|tsx|js|jsx)$/i.test(p) && !/\.d\.ts$/i.test(p))) {
+    const text = await readProjectFile(root, path, 1024000);
+    bytes += Buffer.byteLength(text);
+    if (bytes > 24000000) throw new Error("Project exceeds 24 MB. Select a smaller source folder.");
+    files.set(path, text);
+  }
+  return files;
 }
+
+const projectTools = {
+  check_api_compatibility: "Check scripts against the pinned API with strict TypeScript. Ignores local declarations and tsconfig.",
+  validate_melonity_api_usage: "Alias for check_api_compatibility. Resolve API calls using strict TypeScript.",
+  analyze_project: "Project health and paginated unused code, performance and callback findings.",
+  get_project_health: "Count diagnostics, unresolved calls, unused code, possible event issues and suggested edits.",
+  get_call_graph: "List statically resolved local imports, project calls and public API call sites.",
+  find_dead_code: "Find unused declarations and parameters using TypeScript diagnostics.",
+  analyze_performance: "List potential repeated getters or getter calls in loops for manual review.",
+  find_event_leaks: "Find possible unmatched or repeated RegisterFunction calls. Static hints only.",
+  preview_code_fix: "Preview unambiguous API spelling edits at diagnostic positions. Does not write files."
+};
+for (const [name, description] of Object.entries(projectTools)) {
+  server.registerTool(name, { description, annotations: readOnly, inputSchema: projectInput },
+    async ({ projectPath, offset, limit }) => {
+      try {
+        const root = await projectRoot(projectPath);
+        const files = await loadScripts(root);
+        if (name === "check_api_compatibility" || name === "validate_melonity_api_usage")
+          return textResponse({ projectRoot: root, ...analyze(files, offset, limit, root) });
+        return textResponse(projectReport(name, session(files, root), offset, limit));
+      } catch (error) { return errorResponse(error); }
+    });
+}
+
+server.registerTool("detect_breaking_changes", {
+  description: "Classify changes to one complete declaration file. Includes review candidates by default.",
+  annotations: readOnly, inputSchema: z.object({ ...comparison, ...paging, includeReview: z.boolean().default(true) })
+}, async ({ path, declarations, offset, limit, includeReview }) => offline(() => {
+  const relevant = versionChanges(path, declarations).filter(c =>
+    c.compatibility === "breaking" || includeReview && c.compatibility === "review");
+  return { path, ...page(relevant, offset, limit) };
+}));
+
+server.registerTool("generate_migration_plan", {
+  description: "Recheck local scripts against one supplied replacement .d.ts. List new errors and affected API call sites.",
+  annotations: readOnly, inputSchema: projectInput.extend(comparison)
+}, async ({ projectPath, path, declarations, offset, limit }) => {
+  try {
+    const root = await projectRoot(projectPath);
+    return textResponse(migration(await loadScripts(root), root, path, declarations, offset, limit));
+  } catch (error) { return errorResponse(error); }
+});
+
+server.registerTool("get_api_usage_stats", {
+  description: "Aggregate resolved calls in a project. With localReport=true read only .devkit/usage.json in the selected folder.",
+  annotations: readOnly, inputSchema: projectInput.extend({
+    symbol: z.string().trim().min(1).max(160).optional(), localReport: z.boolean().default(false)
+  })
+}, async ({ projectPath, localReport, symbol, offset, limit }) => {
+  try {
+    const root = await projectRoot(projectPath);
+    const data = localReport ? parseUsage(await readProjectFile(root, ".devkit/usage.json", 8000000))
+      : aggregate(session(await loadScripts(root), root));
+    return textResponse({ localReport, ...usageReport(data, symbol, offset, limit) });
+  } catch (error) { return errorResponse(error); }
+});
+
+server.registerTool("explain_api_usage", {
+  description: "Explain a public signature with its arity bounds, deprecation, nullability and available examples.",
+  annotations: readOnly, inputSchema: symbolInput
+}, async ({ symbol }) => offline(() => explain(symbol)));
+
+server.registerTool("generate_test_cases", {
+  description: "Generate and type-check a compile-only method or function contract against the public snapshot.",
+  annotations: readOnly, inputSchema: symbolInput
+}, async ({ symbol }) => offline(() => generateTests(symbol)));
 
 server.registerTool(
   "diagnose_melonity_error",
@@ -697,41 +761,44 @@ function syncRuntimeTools(specs: RuntimeToolSpec[]): void {
   }
 }
 
-runtimeBridge.onToolsChanged = syncRuntimeTools;
+const bridgeEnabled = !process.argv.includes("--no-bridge");
+if (bridgeEnabled) {
+  runtimeBridge.onToolsChanged = syncRuntimeTools;
 
-server.registerTool(
-  "bridge_status",
-  {
-    description: "Shows whether the local Melonity runtime bridge is connected, its registered tools, pending commands, and reload state.",
-    annotations: { readOnlyHint: true, openWorldHint: false },
-    inputSchema: z.object({})
-  },
-  async () => textResponse(runtimeBridge.status())
-);
+  server.registerTool(
+    "bridge_status",
+    {
+      description: "Shows whether the local Melonity runtime bridge is connected, its registered tools, pending commands, and reload state.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      inputSchema: z.object({})
+    },
+    async () => textResponse(runtimeBridge.status())
+  );
 
-server.registerTool(
-  "consume_logs",
-  {
-    description: "Returns and clears the runtime logs collected from the Melonity bridge since the previous call.",
-    inputSchema: z.object({})
-  },
-  async () => textResponse(runtimeBridge.consumeLogs())
-);
+  server.registerTool(
+    "consume_logs",
+    {
+      description: "Returns and clears the runtime logs collected from the Melonity bridge since the previous call.",
+      inputSchema: z.object({})
+    },
+    async () => textResponse(runtimeBridge.consumeLogs())
+  );
 
-server.registerTool(
-  "reload_scripts",
-  {
-    description: "Asks the connected Melonity client to reload local scripts and waits for the bridge to register again.",
-    inputSchema: z.object({})
-  },
-  async () => {
-    try {
-      return textResponse(await runtimeBridge.reloadScripts());
-    } catch (error) {
-      return errorResponse(error);
+  server.registerTool(
+    "reload_scripts",
+    {
+      description: "Asks the connected Melonity client to reload local scripts and waits for the bridge to register again.",
+      inputSchema: z.object({})
+    },
+    async () => {
+      try {
+        return textResponse(await runtimeBridge.reloadScripts());
+      } catch (error) {
+        return errorResponse(error);
+      }
     }
-  }
-);
+  );
+}
 
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
@@ -739,12 +806,12 @@ async function main(): Promise<void> {
 
   server.server.onclose = () => {
     transportClosed = true;
-    runtimeBridge.stop();
+    if (bridgeEnabled) runtimeBridge.stop();
   };
 
   console.error("[melonity-mcp] connecting stdio MCP transport...");
   await server.connect(transport);
-  if (transportClosed) return;
+  if (transportClosed || !bridgeEnabled) return;
 
   console.error("[melonity-mcp] stdio MCP connected, starting embedded bridge...");
   runtimeBridge.start();
